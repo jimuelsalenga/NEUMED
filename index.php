@@ -8,6 +8,19 @@ if (isset($_SESSION['role'])) {
 }
 
 $error = "";
+$needs_verify = ""; // set when the password is right but the email is not confirmed yet
+
+// Why the student landed here again (set by logout.php and require_login())
+$notice = ['', ''];   // [style, text]
+if (isset($_GET['timeout'])) {
+    $notice = ['warn', 'You were signed out because you were inactive for ' . (int)(IDLE_TIMEOUT_SECONDS / 60) . ' minutes.'];
+} elseif (isset($_GET['revoked'])) {
+    $notice = ['warn', 'You were signed out because this account was signed out on another device.'];
+} elseif (isset($_GET['verified'])) {
+    $notice = ['good', 'Email verified! You can sign in now.'];
+} elseif (isset($_GET['loggedout'])) {
+    $notice = ['good', "You've been signed out."];
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
     if (($_SESSION['lock_until'] ?? 0) > time()) {
@@ -18,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
         $email    = trim($_POST['email'] ?? '');
         $password = $_POST['password'] ?? '';
 
-        $stmt = $conn->prepare("SELECT id, fullname, role, password, course FROM users WHERE email = ? LIMIT 1");
+        $stmt = $conn->prepare("SELECT * FROM users WHERE email = ? LIMIT 1");
         $stmt->bind_param('s', $email);
         $stmt->execute();
         $user = $stmt->get_result()->fetch_assoc();
@@ -43,25 +56,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
             }
         }
 
-        if ($ok) {
+        if ($ok && $user['role'] === 'Student' && REQUIRE_EMAIL_VERIFICATION && (int)($user['email_verified'] ?? 1) !== 1) {
+            $needs_verify = $user['email'];
+        } elseif ($ok) {
             session_regenerate_id(true);
             unset($_SESSION['fails'], $_SESSION['lock_until']);
-            $_SESSION['user_id']  = $user['id'];
-            $_SESSION['role']     = $user['role'];
-            $_SESSION['fullname'] = $user['fullname'];
-            $_SESSION['course']   = $user['course'];
+            $_SESSION['user_id']     = $user['id'];
+            $_SESSION['role']        = $user['role'];
+            $_SESSION['fullname']    = $user['fullname'];
+            $_SESSION['course']      = $user['course'];
+            $_SESSION['last_active'] = time();                                     // starts the inactivity clock
+            $_SESSION['epoch']       = session_epoch_for($conn, (int)$user['id']); // for "sign out of other devices"
             header("Location: " . home_for_role($user['role']));
             exit();
         }
 
-        $_SESSION['fails'] = ($_SESSION['fails'] ?? 0) + 1;
-        if ($_SESSION['fails'] >= 5) {
-            $_SESSION['lock_until'] = time() + 300;
-            $_SESSION['fails'] = 0;
+        if ($needs_verify === '') {
+            $_SESSION['fails'] = ($_SESSION['fails'] ?? 0) + 1;
+            if ($_SESSION['fails'] >= 5) {
+                $_SESSION['lock_until'] = time() + 300;
+                $_SESSION['fails'] = 0;
+            }
+            $error = "Incorrect email or password.";
         }
-        $error = "Incorrect email or password.";
     }
 }
+
+// Skip the welcome screen when there is something to show right away
+$open_sheet = ($error !== '' || $needs_verify !== '' || $notice[0] !== '' || $_SERVER['REQUEST_METHOD'] === 'POST');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -70,6 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#137a3a">
     <title>Sign In | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
     <script src="js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -119,7 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
         }
     </style>
 </head>
-<body class="auth intro-mode" data-open="<?= ($error !== '' || $_SERVER['REQUEST_METHOD'] === 'POST') ? '1' : '0' ?>">
+<body class="auth intro-mode" data-open="<?= $open_sheet ? '1' : '0' ?>">
 
 <!-- Screen 1: welcome -->
 <section class="intro" id="intro" aria-label="Welcome to NEUMed">
@@ -141,6 +164,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
 
     <h1>Welcome back</h1>
     <p class="muted small mb-4">Sign in to track your requirements.</p>
+
+    <?php if ($notice[0] !== ''): ?>
+        <div class="n-notice <?= $notice[0] ?>" role="status">
+            <i class="fas <?= $notice[0] === 'good' ? 'fa-circle-check' : 'fa-clock' ?> mt-1"></i><span><?= h($notice[1]) ?></span>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($needs_verify !== ''): ?>
+        <div class="n-notice warn" role="alert">
+            <i class="fas fa-envelope mt-1"></i>
+            <span>Please verify your email before signing in. We sent a link to <strong><?= h($needs_verify) ?></strong>.
+                <a href="verify_email.php?resend=1&email=<?= urlencode($needs_verify) ?>" class="n-link">Send it again</a></span>
+        </div>
+    <?php endif; ?>
 
     <?php if ($error): ?>
         <div class="n-notice bad" role="alert"><i class="fas fa-circle-exclamation mt-1"></i><span><?= h($error) ?></span></div>
@@ -216,7 +253,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
     });
 
     // Skip the welcome screen when it would just be in the way:
-    // after a failed sign-in, when the address ends in #signin, or when coming from another page of the app
+    // after a failed sign-in, a sign-out notice, #signin in the address, or coming from another page of the app
     var cameFromApp = document.referrer && document.referrer.indexOf(location.origin) === 0;
     var openNow = document.body.getAttribute('data-open') === '1' || location.hash === '#signin' || cameFromApp;
     window.addEventListener('load', function () {
@@ -234,5 +271,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
     });
 })();
 </script>
+<?php include 'includes/app_foot.php'; ?>
 </body>
 </html>

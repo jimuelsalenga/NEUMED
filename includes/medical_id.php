@@ -1,13 +1,13 @@
 <?php
-// Helpers for the Medical ID (QR code that proves a student is cleared).
+// Helpers for the Medical ID.
 // Include AFTER security.php and db_conn.php.
 require_once __DIR__ . '/helpers.php';
 
-const ID_TOKEN_TTL = 900; // a QR code stays valid for 15 minutes
+const ID_TOKEN_TTL = 900; // (only used if you bring the QR code back) a QR code stays valid for 15 minutes
 
 /**
- * Secret used to sign QR codes. It is created automatically the first time it's needed
- * and saved in includes/id_secret.php. Never share or upload that file.
+ * Secret used to sign QR codes and certificate numbers. It is created automatically the first time
+ * it's needed and saved in includes/id_secret.php. Never share or upload that file.
  */
 function id_secret(): string {
     static $secret = null;
@@ -59,20 +59,28 @@ function id_verify_url(string $token): string {
 
 /**
  * Live, up-to-date ID details for a student (recalculates clearance first).
- * Only identity + clearance status. Never any health information.
+ * Only identity + clearance status + whether a photo exists. Never any health information.
  */
 function medical_id_info(mysqli $conn, int $student_id): ?array {
     sync_clearance($conn, $student_id);
 
-    $stmt = $conn->prepare(
-        "SELECT fullname, student_number, course, year, clearance_status
-           FROM users WHERE id = ? AND role = 'Student'"
-    );
+    $stmt = $conn->prepare("SELECT * FROM users WHERE id = ? AND role = 'Student'");
     $stmt->bind_param('i', $student_id);
     $stmt->execute();
-    $info = $stmt->get_result()->fetch_assoc();
+    $row = $stmt->get_result()->fetch_assoc();
     $stmt->close();
-    if (!$info) return null;
+    if (!$row) return null;
+
+    // Only what the ID needs (never the password or other private columns)
+    $info = [
+        'fullname'         => $row['fullname'],
+        'student_number'   => $row['student_number'],
+        'course'           => $row['course'],
+        'year'             => $row['year'],
+        'clearance_status' => $row['clearance_status'],
+        'has_photo'        => !empty($row['photo_path']),
+        'photo_v'          => !empty($row['photo_path']) ? substr(md5($row['photo_path']), 0, 8) : '',
+    ];
 
     // Date the last required document was approved
     $stmt = $conn->prepare(

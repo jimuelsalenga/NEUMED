@@ -1,4 +1,7 @@
 <?php
+require_once 'includes/security.php';
+require_once 'includes/db_conn.php';
+require_login(['Admin']);
 session_start();
 include('includes/db_conn.php');
 
@@ -105,7 +108,7 @@ $cleared_students = $conn->query("SELECT COUNT(*) as total FROM users WHERE role
             <div class="icon-box bg-primary text-white shadow-sm"><i class="fas fa-users-cog"></i></div>
             <div class="flex-grow-1">
                 <div class="fw-bold">Role Access Control</div>
-                <small class="text-muted">Manage staff & officer permissions</small>
+                <small class="text-muted">Manage student, staff & admin accounts</small>
             </div>
             <i class="fas fa-chevron-right text-muted small"></i>
         </a>

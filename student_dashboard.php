@@ -2,6 +2,7 @@
 require_once 'includes/security.php';
 require_once 'includes/db_conn.php';
 require_once 'includes/status.php';
+require_once 'includes/home_data.php';
 require_login(['Student']);
 
 $student_id = (int)$_SESSION['user_id'];
@@ -9,7 +10,7 @@ $first_name = explode(' ', trim($_SESSION['fullname']))[0];
 
 // This student's submissions, keyed by requirement name
 $subs = [];
-$stmt = $conn->prepare("SELECT id, document_type, status, remarks FROM submissions WHERE student_id = ?");
+$stmt = $conn->prepare("SELECT * FROM submissions WHERE student_id = ?");
 $stmt->bind_param('i', $student_id);
 $stmt->execute();
 $res = $stmt->get_result();
@@ -20,7 +21,7 @@ $stmt->close();
 
 // Active requirements
 $requirements = [];
-$res = $conn->query("SELECT req_name, description FROM requirements WHERE is_active = 1 ORDER BY id ASC");
+$res = $conn->query("SELECT * FROM requirements WHERE is_active = 1 ORDER BY id ASC");
 while ($row = $res->fetch_assoc()) {
     $requirements[] = $row;
 }
@@ -64,6 +65,11 @@ $stmt->execute();
 $unread = (int)$stmt->get_result()->fetch_assoc()['c'];
 $stmt->close();
 
+// Deadline (only while the student is not cleared yet) and clinic info
+$deadline    = $cleared ? null : deadline_info($conn);
+$clinic      = require __DIR__ . '/includes/clinic_config.php';
+$clinic_open = clinic_open_now($clinic);
+
 // Status color (from status.php) -> pill/bubble style
 $style_of = ['success' => 'ok', 'warning' => 'wait', 'danger' => 'bad', 'secondary' => 'idle'];
 $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rotate-right', 'idle' => 'fa-file-arrow-up'];
@@ -75,6 +81,7 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#137a3a">
     <title>Home | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
     <script src="js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -82,8 +89,9 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link rel="stylesheet" href="css/app.css">
+    <noscript><style>#annTitle, #annList { display: none; }</style></noscript>
 </head>
-<body class="app">
+<body class="app" data-uid="<?= $student_id ?>" data-cleared="<?= $cleared ? '1' : '0' ?>">
 
     <div id="sync-status" class="d-none text-center py-2 small fw-bold" style="background: var(--text); color: var(--surface);" role="status">
         <i class="fas fa-triangle-exclamation me-1"></i> You're offline. Uploads won't work until you reconnect.
@@ -106,6 +114,51 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
             <p class="muted small fw-bold mb-1">Welcome back</p>
             <h1 class="fw-bold m-0" style="font-size: 1.9rem;">Hi, <?= h($first_name) ?> 👋</h1>
         </section>
+
+        <!-- Install banners: js/pwa.js shows one only when it applies, and "Not now" hides it for good -->
+        <div class="n-card p-3 mb-3" data-install-banner hidden>
+            <div class="d-flex align-items-center gap-3">
+                <span class="n-bubble ok"><i class="fas fa-download"></i></span>
+                <div class="flex-fill">
+                    <div class="fw-bold small">Install NEUMed</div>
+                    <div class="muted" style="font-size: .75rem;">Open it from your home screen, like an app.</div>
+                </div>
+                <div class="d-flex flex-column gap-1">
+                    <button type="button" class="n-btn n-btn-primary n-btn-sm" data-install>Install</button>
+                    <button type="button" class="btn btn-link btn-sm text-decoration-none muted p-0" data-install-dismiss>Not now</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="n-card p-3 mb-3" data-ios-banner hidden>
+            <div class="d-flex align-items-center gap-3">
+                <span class="n-bubble ok"><i class="fas fa-arrow-up-from-bracket"></i></span>
+                <div class="flex-fill">
+                    <div class="fw-bold small">Add NEUMed to your Home Screen</div>
+                    <div class="muted" style="font-size: .75rem;">Tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</div>
+                </div>
+                <button type="button" class="btn btn-link btn-sm text-decoration-none muted p-0" data-install-dismiss>Got it</button>
+            </div>
+        </div>
+
+        <?php if ($deadline): ?>
+        <!-- Deadline -->
+        <div class="n-card n-deadline <?= $deadline['tone'] === 'ok' ? '' : $deadline['tone'] ?> mb-3 rise">
+            <div class="n-bubble <?= $deadline['tone'] ?>"><i class="fas fa-calendar-day"></i></div>
+            <div>
+                <div class="when">Complete by <?= h($deadline['date']) ?></div>
+                <div class="left">
+                    <?php if ($deadline['days'] < 0): ?>
+                        Overdue by <?= abs($deadline['days']) ?> day<?= abs($deadline['days']) === 1 ? '' : 's' ?>
+                    <?php elseif ($deadline['days'] === 0): ?>
+                        Due today
+                    <?php else: ?>
+                        <?= $deadline['days'] ?> day<?= $deadline['days'] === 1 ? '' : 's' ?> left
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
 
         <?php if ($total > 0): ?>
         <!-- Progress hero -->
@@ -136,6 +189,17 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
             <?php endif; ?>
         </section>
 
+        <?php if ($cleared): ?>
+        <a href="certificate.php" class="n-card d-flex align-items-center gap-3 p-3 mt-3 rise" style="--i:2">
+            <div class="n-bubble ok"><i class="fas fa-award"></i></div>
+            <div class="flex-fill">
+                <div class="fw-bold small">Clearance certificate</div>
+                <div class="muted" style="font-size: .75rem;">View, print, or save it as a PDF.</div>
+            </div>
+            <i class="fas fa-chevron-right muted small"></i>
+        </a>
+        <?php endif; ?>
+
         <?php if (!$cleared): ?>
         <a href="medical_id.php" class="n-card d-flex align-items-center gap-3 p-3 mt-3 rise" style="--i:2">
             <div class="n-bubble idle"><i class="fas fa-lock"></i></div>
@@ -156,6 +220,7 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
                 $sub   = $subs[$name] ?? null;
                 $st    = $sub['status'] ?? null;
                 $style = $style_of[status_color($st)] ?? 'idle';
+                $valid = ($st === 'Approved') ? validity_info(isset($req['valid_months']) ? (int)$req['valid_months'] : null, $sub['reviewed_at'] ?? $sub['uploaded_at'] ?? null) : null;
             ?>
                 <div class="n-card mb-3 rise" style="--i: <?= $i + 3 ?>">
                     <div class="n-item">
@@ -164,6 +229,15 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
                             <div class="title"><?= h($name) ?></div>
                             <?php if (!empty($req['description'])): ?><div class="sub"><?= h($req['description']) ?></div><?php endif; ?>
                             <span class="n-pill <?= $style ?>"><?= h(status_label($st)) ?></span>
+                            <?php if ($valid): ?>
+                                <?php if ($valid['days'] <= 0): ?>
+                                    <div class="n-valid warn"><i class="fas fa-triangle-exclamation me-1"></i> Approved more than <?= $valid['months'] ?> months ago. The clinic may ask for a new one.</div>
+                                <?php elseif ($valid['days'] <= 30): ?>
+                                    <div class="n-valid warn"><i class="fas fa-hourglass-half me-1"></i> Counts for <?= $valid['days'] ?> more day<?= $valid['days'] === 1 ? '' : 's' ?> (until <?= h($valid['until']) ?>)</div>
+                                <?php else: ?>
+                                    <div class="n-valid"><i class="fas fa-calendar-check me-1"></i> Counts for <?= $valid['months'] ?> months, until <?= h($valid['until']) ?></div>
+                                <?php endif; ?>
+                            <?php endif; ?>
                         </div>
 
                         <?php if ($st === 'Approved'): ?>
@@ -186,6 +260,49 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
             <div class="n-card text-center p-4 muted small">No requirements have been set up yet.</div>
         <?php endif; ?>
 
+        <!-- Clinic announcements: loaded after the page opens (home.js fills this in) -->
+        <h2 class="n-section-title" id="annTitle">From the clinic</h2>
+        <div id="annList" aria-live="polite">
+            <?php for ($k = 0; $k < 2; $k++): ?>
+                <div class="n-card n-ann" aria-hidden="true">
+                    <div class="d-flex align-items-center gap-3">
+                        <span class="n-skel" style="width:46px;height:46px;border-radius:15px;"></span>
+                        <div class="flex-fill">
+                            <div class="n-skel mb-2" style="height:12px;width:55%;"></div>
+                            <div class="n-skel" style="height:10px;width:30%;"></div>
+                        </div>
+                    </div>
+                    <div class="n-skel mt-3" style="height:10px;width:92%;"></div>
+                    <div class="n-skel mt-2" style="height:10px;width:70%;"></div>
+                </div>
+            <?php endfor; ?>
+        </div>
+
+        <!-- Clinic info -->
+        <h2 class="n-section-title">Visit the clinic</h2>
+        <details class="n-card n-clinic mb-3">
+            <summary>
+                <span class="n-bubble ok"><i class="fas fa-house-medical"></i></span>
+                <div>
+                    <div class="fw-bold" style="font-size: .95rem;"><?= h($clinic['name']) ?></div>
+                    <span class="n-pill <?= $clinic_open ? 'ok' : 'idle' ?>"><?= $clinic_open ? 'Open now' : 'Closed now' ?></span>
+                </div>
+                <i class="fas fa-chevron-down chev"></i>
+            </summary>
+            <div class="detail">
+                <div class="row"><i class="fas fa-location-dot"></i><div><strong>Where</strong><br><?= h($clinic['location']) ?></div></div>
+                <div class="row"><i class="fas fa-clock"></i><div><strong>Hours</strong><br><?= h($clinic['hours_text']) ?></div></div>
+                <div class="row"><i class="fas fa-folder-open"></i>
+                    <div><strong>Bring</strong>
+                        <ul>
+                            <?php foreach ($clinic['bring'] as $item): ?><li><?= h($item) ?></li><?php endforeach; ?>
+                        </ul>
+                        <?php if (!empty($clinic['note'])): ?><div class="muted mt-2"><?= h($clinic['note']) ?></div><?php endif; ?>
+                    </div>
+                </div>
+            </div>
+        </details>
+
     </main>
 
     <?php if (isset($_GET['success'])): ?>
@@ -195,6 +312,7 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
     <?php include('includes/navbar.php'); ?>
 
     <script src="js/app.js"></script>
+    <script src="js/home.js"></script>
     <script>
         var bar = document.getElementById('sync-status');
         function sync() { bar.classList.toggle('d-none', navigator.onLine); }

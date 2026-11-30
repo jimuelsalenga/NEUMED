@@ -1,6 +1,7 @@
 <?php
 require_once 'includes/security.php';
 require_once 'includes/db_conn.php';
+require_once 'includes/helpers.php';
 require_login();
 
 $user_id = (int)$_SESSION['user_id'];
@@ -40,6 +41,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change'])) {
             $stmt->bind_param('si', $hash, $user_id);
             if ($stmt->execute()) {
                 session_regenerate_id(true);
+                revoke_other_sessions($conn, $user_id); // other phones and computers are signed out
+                send_notice_email($conn, $user_id, 'Your NEUMed password was changed', 'Password changed',
+                    "Your password was just changed. If this wasn't you, reset it right away and contact the clinic.",
+                    'forgot_password.php', 'Reset my password', false);
                 $success = true;
             } else {
                 $errors[] = "We couldn't update your password. Please try again.";
@@ -56,6 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change'])) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#137a3a">
     <title>Change Password | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
     <script src="js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -151,5 +157,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change'])) {
         cf.addEventListener('input', checks);
     })();
     </script>
+    <?php include 'includes/app_foot.php'; ?>
 </body>
 </html>

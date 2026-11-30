@@ -28,6 +28,7 @@ $faqs = [
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#137a3a">
     <title>Help | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
     <script src="js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -48,8 +49,8 @@ $faqs = [
             <h2 class="fw-bold m-0" style="font-size: 1.5rem;">How can we help?</h2>
             <p class="muted small mt-1 mb-3">Search the questions below or message the clinic.</p>
             <div class="n-search">
-                <i class="fas fa-magnifying-glass"></i>
-                <input type="search" id="faqSearch" class="form-control n-control" placeholder="Search help..." autocomplete="off">
+                <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                <input type="search" id="faqSearch" class="form-control n-control" placeholder="Search help..." autocomplete="off" aria-label="Search help">
             </div>
         </section>
 
@@ -66,6 +67,24 @@ $faqs = [
             <h2 style="font-size: 1rem;">No answers found</h2>
             <p class="small mb-0">Try different words, or email the clinic below.</p>
         </div>
+
+        <a href="student_dashboard.php?tour=1" class="n-card d-flex align-items-center gap-3 p-3 mt-4 rise" style="--i: 7">
+            <div class="n-bubble idle"><i class="fas fa-route" aria-hidden="true"></i></div>
+            <div class="flex-fill">
+                <div class="fw-bold small">Replay the welcome tour</div>
+                <div class="muted" style="font-size: .75rem;">A 3-step reminder of how NEUMed works.</div>
+            </div>
+            <i class="fas fa-chevron-right muted small" aria-hidden="true"></i>
+        </a>
+
+        <a href="feedback.php" class="n-card d-flex align-items-center gap-3 p-3 mt-3 rise" style="--i: 7">
+            <div class="n-bubble ok"><i class="fas fa-comment-dots" aria-hidden="true"></i></div>
+            <div class="flex-fill">
+                <div class="fw-bold small">Rate NEUMed</div>
+                <div class="muted" style="font-size: .75rem;">Ten quick questions. It helps us improve.</div>
+            </div>
+            <i class="fas fa-chevron-right muted small" aria-hidden="true"></i>
+        </a>
 
         <section class="n-contact mt-4 rise" style="--i: 8">
             <div class="n-bubble mx-auto mb-3" style="background: rgba(255,255,255,.18); color: #fff; width: 56px; height: 56px; border-radius: 18px; font-size: 1.4rem;">

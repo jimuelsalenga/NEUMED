@@ -8,7 +8,7 @@ $user_id = (int)$_SESSION['user_id'];
 $errors = [];
 $saved = false;
 
-$stmt = $conn->prepare("SELECT fullname, email, role, student_number, course, year FROM users WHERE id = ?");
+$stmt = $conn->prepare("SELECT * FROM users WHERE id = ?");
 $stmt->bind_param('i', $user_id);
 $stmt->execute();
 $user = $stmt->get_result()->fetch_assoc();
@@ -75,6 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#137a3a">
     <title>Edit Profile | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
     <script src="js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -103,6 +104,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
 
         <form action="edit_profile.php" method="POST" class="n-card p-4 rise">
             <?= csrf_field() ?>
+
+            <?php if ($isStudent): ?>
+                <a href="profile_photo.php" class="d-flex align-items-center gap-3 mb-4 text-decoration-none" style="color: inherit;">
+                    <span class="n-photo-now" style="margin: 0; width: 64px; height: 64px; font-size: 1.4rem;">
+                        <?php if (!empty($user['photo_path'])): ?>
+                            <img src="view_photo.php?v=<?= h(substr(md5($user['photo_path']), 0, 8)) ?>" alt="Your photo">
+                        <?php else: ?>
+                            <?= h(mb_strtoupper(mb_substr($user['fullname'], 0, 1))) ?>
+                        <?php endif; ?>
+                    </span>
+                    <span class="flex-fill">
+                        <span class="d-block fw-bold small">Profile photo</span>
+                        <span class="d-block muted" style="font-size: .75rem;">Shown on your Medical ID</span>
+                    </span>
+                    <span class="n-btn n-btn-ghost n-btn-sm">Change</span>
+                </a>
+            <?php endif; ?>
 
             <div class="mb-3">
                 <label class="n-label" for="fullname">Full name</label>
@@ -162,5 +180,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
     <?php endif; ?>
 
     <script src="js/app.js"></script>
+    <?php include 'includes/app_foot.php'; ?>
 </body>
 </html>

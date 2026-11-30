@@ -2,15 +2,19 @@
 require_once 'includes/security.php';
 require_once 'includes/db_conn.php';
 require_once 'includes/courses.php';
+require_once 'includes/helpers.php';
 
 // Set to false while testing with non-school emails (e.g. gmail). Keep true in production.
 const REQUIRE_NEU_EMAIL = true;
 
 $errors  = [];
 $success = false;
+$mailed  = false;       // did the verification email go out?
+$new_email = '';
 $old = ['fullname' => '', 'student_number' => '', 'email' => '', 'course' => '', 'year' => ''];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
+// FIX 1: no longer depends on $_POST['register'] (a disabled submit button is not sent by browsers)
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($old as $k => $_) {
         $old[$k] = trim($_POST[$k] ?? '');
     }
@@ -59,16 +63,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
         } else {
             $hash = password_hash($password, PASSWORD_DEFAULT);
             $role = "Student";
+            $verified = REQUIRE_EMAIL_VERIFICATION ? 0 : 1; // already "verified" when verification is switched off
             $stmt = $conn->prepare(
-                "INSERT INTO users (fullname, student_number, email, password, role, course, year, consent_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, NOW())"
+                "INSERT INTO users (fullname, student_number, email, password, role, course, year, consent_at, email_verified)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?)"
             );
-            $stmt->bind_param('sssssss',
+            $stmt->bind_param('sssssssi',
                 $old['fullname'], $old['student_number'], $old['email'],
-                $hash, $role, $old['course'], $old['year']
+                $hash, $role, $old['course'], $old['year'], $verified
             );
             if ($stmt->execute()) {
+                $new_id = (int)$stmt->insert_id;
                 $success = true;
+                $new_email = $old['email'];
+                if (REQUIRE_EMAIL_VERIFICATION) {
+                    $mailed = send_verification_email($conn, $new_id);
+                }
             } else {
                 error_log("Register failed: " . $stmt->error);
                 $errors[] = "We couldn't create your account. Please try again.";
@@ -85,6 +95,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#137a3a">
     <title>Create Account | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
     <script src="js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -102,7 +113,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
 
 <main class="auth-sheet">
 
-<?php if ($success): ?>
+<?php if ($success && REQUIRE_EMAIL_VERIFICATION): ?>
+
+    <div class="n-success">
+        <div class="big"><i class="fas fa-envelope-circle-check"></i></div>
+        <h1>Verify your email</h1>
+        <?php if ($mailed): ?>
+            <p class="muted mb-1">We sent a link to</p>
+            <p class="fw-bold mb-3"><?= h($new_email) ?></p>
+            <p class="muted small mb-4">Open it to activate your account. It works for 24 hours. Check your spam folder if you don't see it.</p>
+        <?php else: ?>
+            <div class="n-notice warn text-start" role="alert">
+                <i class="fas fa-triangle-exclamation mt-1"></i>
+                <span>Your account is created, but we couldn't send the email right now. Tap "Send it again" below.</span>
+            </div>
+        <?php endif; ?>
+        <a href="index.php" class="n-btn n-btn-primary n-btn-block">Go to sign in</a>
+        <p class="small mt-3 mb-0"><a href="verify_email.php?resend=1&email=<?= urlencode($new_email) ?>" class="n-link">Didn't get it? Send it again</a></p>
+    </div>
+
+<?php elseif ($success): ?>
 
     <div class="n-success">
         <div class="big"><i class="fas fa-check"></i></div>
@@ -161,6 +191,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
                            <?= REQUIRE_NEU_EMAIL ? 'pattern=".+@[nN][eE][uU]\.edu\.ph" title="Use your NEU email (name@neu.edu.ph)"' : '' ?>
                            value="<?= h($old['email']) ?>" required>
                 </div>
+                <?php if (REQUIRE_EMAIL_VERIFICATION): ?>
+                    <div class="form-text ms-1">We'll send a link to confirm it's really yours.</div>
+                <?php endif; ?>
             </div>
         </section>
 
@@ -278,8 +311,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
         for (var i = 0; i < steps.length; i++) {
             if (!stepValid(i)) { e.preventDefault(); show(i); steps[i].querySelector(':invalid') && steps[i].querySelector(':invalid').reportValidity(); return; }
         }
-        submit.disabled = true; // second tap can't send it twice
-        submit.textContent = 'Creating...';
+        // FIX 2: disable AFTER the browser has built the form data
+        setTimeout(function () {
+            submit.disabled = true; // second tap can't send it twice
+            submit.textContent = 'Creating...';
+        }, 0);
     });
 
     // Live password checklist
@@ -305,5 +341,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
     show(0);
 })();
 </script>
+<?php include 'includes/app_foot.php'; ?>
 </body>
 </html>

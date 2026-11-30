@@ -1,6 +1,7 @@
 <?php
 require_once 'includes/security.php';
 require_once 'includes/db_conn.php';
+require_once 'includes/helpers.php';
 
 $token = (string)($_GET['token'] ?? $_POST['token'] ?? '');
 $reset = null;     // the matching, still-valid reset request
@@ -44,6 +45,15 @@ if ($reset && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reset'])) {
         $stmt->close();
 
         if ($ok) {
+            bump_session_epoch($conn, $uid); // signs this account out on every device
+
+            // The link only reaches the real owner of the email, so it also proves the email is theirs
+            $v = @$conn->prepare("UPDATE users SET email_verified = 1, email_verified_at = COALESCE(email_verified_at, NOW()) WHERE id = ? AND email_verified = 0");
+            if ($v) { $v->bind_param('i', $uid); $v->execute(); $v->close(); }
+
+            send_notice_email($conn, $uid, 'Your NEUMed password was changed', 'Password changed',
+                "Your password was just reset. If this wasn't you, contact the clinic right away.", '', '', false);
+
             // Every reset link for this account stops working
             $stmt = $conn->prepare("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL");
             $stmt->bind_param('i', $uid);
@@ -67,6 +77,7 @@ if ($reset && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reset'])) {
     <meta name="theme-color" content="#137a3a">
     <meta name="robots" content="noindex, nofollow">
     <title>Reset Password | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
     <script src="js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -169,5 +180,6 @@ if ($reset && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reset'])) {
 <?php endif; ?>
 
 </main>
+<?php include 'includes/app_foot.php'; ?>
 </body>
 </html>

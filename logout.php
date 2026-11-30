@@ -1,7 +1,8 @@
 <?php
-session_start();
-session_unset();
-session_destroy();
-header("Location: index.php");
+require_once 'includes/security.php';
+
+$timedOut = isset($_GET['timeout']);
+end_session();
+
+header("Location: index.php?" . ($timedOut ? 'timeout=1' : 'loggedout=1'));
 exit();
-?>

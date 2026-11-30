@@ -1,6 +1,7 @@
 <?php
 require_once 'includes/security.php';
 require_once 'includes/db_conn.php';
+require_once 'includes/helpers.php';
 require_login();
 
 $id = (int)($_GET['id'] ?? 0);
@@ -40,6 +41,11 @@ $mime  = (new finfo(FILEINFO_MIME_TYPE))->file($full);
 if (!isset($types[$mime])) {
     http_response_code(415);
     exit('Unsupported file type.');
+}
+
+// Staff opening someone else's medical file is recorded (needs migration_02.sql)
+if (!$isOwner) {
+    audit_log($conn, 'view_document', "submission #$id (student {$sub['student_id']})");
 }
 
 header('Content-Type: ' . $mime);

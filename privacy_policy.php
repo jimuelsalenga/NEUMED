@@ -90,7 +90,6 @@ $back_href  = $logged_in ? 'profile.php' : 'index.php';
             <ul>
                 <li><strong>You:</strong> all of your own information.</li>
                 <li><strong>University Clinic staff and system administrators:</strong> can open your medical documents, only to review them or in a medical emergency. Each time is recorded.</li>
-                <li><strong>Enrollment officers:</strong> see whether you are cleared, not your documents.</li>
                 <li><strong>Professors or other people you show your Medical ID to:</strong> see your name, student number, program, year level, and cleared status. They do not see your documents.</li>
                 <li><strong>Others:</strong> only when the law requires us to share it. We do not sell your data.</li>
             </ul>

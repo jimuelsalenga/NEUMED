@@ -15,6 +15,22 @@ $stmt->execute();
 $records = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
 
+// Earlier upload attempts, grouped by document (empty until migration_07.sql is run)
+$history = [];
+$hs = @$conn->prepare(
+    "SELECT document_type, status, remarks, uploaded_at, reviewed_at
+       FROM submission_history WHERE student_id = ? ORDER BY archived_at DESC"
+);
+if ($hs) {
+    $hs->bind_param('i', $student_id);
+    $hs->execute();
+    $hres = $hs->get_result();
+    while ($r = $hres->fetch_assoc()) {
+        $history[$r['document_type']][] = $r;
+    }
+    $hs->close();
+}
+
 // ---- Filter tabs --------------------------------------------------------
 $tabs = [
     'all'      => 'All',
@@ -53,6 +69,8 @@ $visible = array_values(array_filter($records, function ($r) use ($current) {
 // Status color (from status.php) -> pill/bubble style
 $style_of = ['success' => 'ok', 'warning' => 'wait', 'danger' => 'bad', 'secondary' => 'idle'];
 $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rotate-right', 'idle' => 'fa-file-lines'];
+
+function fmt_dt($ts) { return $ts ? date('M d, Y g:i A', strtotime($ts)) : ''; }
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -61,6 +79,7 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#137a3a">
     <title>Records | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
     <script src="js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -90,6 +109,7 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
             <?php foreach ($visible as $i => $row):
                 $st = $row['status'];
                 $style = $style_of[status_color($st)] ?? 'idle';
+                $earlier = $history[$row['document_type']] ?? [];
             ?>
                 <div class="n-card mb-3 rise" style="--i: <?= min($i, 6) ?>">
                     <div class="n-item">
@@ -97,7 +117,7 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
                         <div class="flex-fill">
                             <div class="title"><?= h($row['document_type']) ?></div>
                             <div class="sub">
-                                Uploaded <?= h(date('M d, Y g:i A', strtotime($row['uploaded_at']))) ?>
+                                Uploaded <?= h(fmt_dt($row['uploaded_at'])) ?>
                                 <?php if ($st === 'Approved' && $row['reviewed_at']): ?>
                                     <br>Approved <?= h(date('M d, Y', strtotime($row['reviewed_at']))) ?>
                                 <?php endif; ?>
@@ -118,6 +138,72 @@ $icon_of  = ['ok' => 'fa-check', 'wait' => 'fa-hourglass-half', 'bad' => 'fa-rot
                             </a>
                         </div>
                     <?php endif; ?>
+
+                    <!-- Timeline -->
+                    <details class="n-tl">
+                        <summary>
+                            <i class="fas fa-timeline"></i> Timeline<?= $earlier ? ' &middot; ' . count($earlier) . ' earlier ' . (count($earlier) === 1 ? 'attempt' : 'attempts') : '' ?>
+                            <i class="fas fa-chevron-down chev"></i>
+                        </summary>
+                        <div class="n-tl-body">
+                            <ol class="n-tl-list">
+                                <li class="done">
+                                    <span class="dot"><i class="fas fa-check"></i></span>
+                                    <strong>Uploaded</strong>
+                                    <small><?= h(fmt_dt($row['uploaded_at'])) ?></small>
+                                </li>
+
+                                <?php if ($st === 'Pending'): ?>
+                                    <li class="current">
+                                        <span class="dot"><i class="fas fa-hourglass-half"></i></span>
+                                        <strong>Under review</strong>
+                                        <small>Waiting for the clinic</small>
+                                    </li>
+                                    <li>
+                                        <span class="dot"></span>
+                                        <strong class="muted">Decision</strong>
+                                        <small>Coming soon</small>
+                                    </li>
+                                <?php else: ?>
+                                    <li class="done">
+                                        <span class="dot"><i class="fas fa-check"></i></span>
+                                        <strong>Reviewed by the clinic</strong>
+                                        <?php if ($row['reviewed_at']): ?><small><?= h(fmt_dt($row['reviewed_at'])) ?></small><?php endif; ?>
+                                    </li>
+                                    <?php if ($st === 'Approved'): ?>
+                                        <li class="done">
+                                            <span class="dot"><i class="fas fa-check"></i></span>
+                                            <strong>Approved</strong>
+                                        </li>
+                                    <?php else: ?>
+                                        <li class="bad">
+                                            <span class="dot"><i class="fas fa-xmark"></i></span>
+                                            <strong><?= h(status_label($st)) ?></strong>
+                                            <?php if (!empty($row['remarks'])): ?><div class="why"><?= h($row['remarks']) ?></div><?php endif; ?>
+                                        </li>
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                            </ol>
+
+                            <?php if ($earlier): ?>
+                                <div class="n-tl-earlier">
+                                    <h4>Earlier attempts</h4>
+                                    <?php foreach ($earlier as $e): ?>
+                                        <div class="item">
+                                            <strong>Uploaded <?= h(fmt_dt($e['uploaded_at'])) ?></strong><br>
+                                            <?php if (is_resubmit($e['status'])): ?>
+                                                Sent back<?= $e['reviewed_at'] ? ' on ' . h(date('M d, Y', strtotime($e['reviewed_at']))) : '' ?><?= !empty($e['remarks']) ? ': ' . h($e['remarks']) : '' ?>
+                                            <?php elseif ($e['status'] === 'Pending'): ?>
+                                                Replaced before it was reviewed
+                                            <?php else: ?>
+                                                <?= h(status_label($e['status'])) ?>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    </details>
                 </div>
             <?php endforeach; ?>
         <?php else: ?>

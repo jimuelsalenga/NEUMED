@@ -1,11 +1,9 @@
 <?php
-session_start();
-include('includes/db_conn.php');
+require_once 'includes/security.php';
+require_once 'includes/db_conn.php';
+require_login(['Medical Staff', 'Admin']);
 
-if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'Enrollment Officer') {
-    header("Location: index.php");
-    exit();
-}
+$back = home_for_role($_SESSION['role']);
 
 $query = "SELECT id, fullname, course, year, clearance_status FROM users 
           WHERE role = 'Student' 
@@ -52,7 +50,7 @@ $result = $conn->query($query);
 <body>
     <div class="p-3 bg-white border-bottom mb-3 sticky-top sticky-header d-flex align-items-center justify-content-between">
         <div class="d-flex align-items-center">
-            <a href="officer_dashboard.php" class="text-dark me-3">
+            <a href="<?= h($back) ?>" class="text-dark me-3">
                 <i class="fas fa-chevron-left"></i>
             </a>
             <h6 class="m-0 fw-bold">Compliance List</h6>
@@ -67,8 +65,8 @@ $result = $conn->query($query);
                     <div class="card-body d-flex justify-content-between align-items-center py-3">
                         <div style="max-width: 70%;">
                             <div class="d-flex align-items-center mb-1">
-                                <span class="fw-bold text-dark" style="font-size: 0.9rem;"><?php echo $row['fullname']; ?></span>
-                                <span class="year-pill"><?php echo $row['year']; ?> Year</span>
+                                <span class="fw-bold text-dark" style="font-size: 0.9rem;"><?php echo h($row['fullname']); ?></span>
+<span class="year-pill"><?php echo h($row['year']); ?> Year</span>
                             </div>
                             <div class="course-text">
                                 <i class="fas fa-graduation-cap me-1 opacity-50"></i>
@@ -101,7 +99,7 @@ $result = $conn->query($query);
         <?php endif; ?>
     </div>
 
-    <a href="bulk_notification.php" class="btn btn-primary shadow-lg position-fixed" style="bottom: 20px; right: 20px; width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; z-index: 999;">
+    <a href="bulk_notifications.php" class="btn btn-primary shadow-lg position-fixed" style="bottom: 20px; right: 20px; width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; z-index: 999;">
         <i class="fas fa-bullhorn"></i>
     </a>
 

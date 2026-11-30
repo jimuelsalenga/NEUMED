@@ -1,28 +1,30 @@
 <?php
-session_start();
-include('includes/db_conn.php');
+require_once 'includes/security.php';
+require_once 'includes/db_conn.php';
+require_login(['Medical Staff', 'Admin']);
 
-if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'Medical Staff') {
-    header("Location: index.php");
-    exit();
-}
+$back = home_for_role($_SESSION['role']);
 
 $msg = "";
-if (isset($_POST['send_bulk'])) {
-    $course = mysqli_real_escape_string($conn, $_POST['course_select']);
-    $year = mysqli_real_escape_string($conn, $_POST['year_select']);
-    $reminder = mysqli_real_escape_string($conn, $_POST['message']);
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_bulk'])) {
+    if (!csrf_valid()) {
+        $msg = "<div class='alert alert-danger py-2 small'>Session expired. Please try again.</div>";
+    } else {
+        $course   = $_POST['course_select'] ?? '';
+        $year     = $_POST['year_select'] ?? '';
+        $reminder = trim($_POST['message'] ?? '');
 
-    $sql = "INSERT INTO notifications (user_id, message, type) 
-            SELECT id, '$reminder', 'Reminder' FROM users 
-            WHERE course = '$course' 
-            AND year = '$year' 
-            AND role = 'Student'";
-    
-    if ($conn->query($sql)) {
-        $msg = "<div class='alert alert-success py-2 small shadow-sm border-0' style='border-radius:12px;'>
-                <i class='fas fa-check-circle me-1'></i> Reminders sent to $course ($year Year) Students!
-                </div>";
+        $stmt = $conn->prepare("INSERT INTO notifications (user_id, message, type)
+                                SELECT id, ?, 'Reminder' FROM users
+                                WHERE course = ? AND year = ? AND role = 'Student'");
+        $stmt->bind_param('sss', $reminder, $course, $year);
+
+        if ($stmt->execute()) {
+            $msg = "<div class='alert alert-success py-2 small shadow-sm border-0' style='border-radius:12px;'>
+                    <i class='fas fa-check-circle me-1'></i> Reminders sent to " . h($course) . " (" . h($year) . " Year) Students!
+                    </div>";
+        }
+        $stmt->close();
     }
 }
 
@@ -51,7 +53,7 @@ $course_list = $conn->query("SELECT DISTINCT course FROM users
 <body class="bg-light">
 
     <div class="p-3 bg-white border-bottom mb-4 d-flex align-items-center sticky-top">
-        <a href="officer_dashboard.php" class="text-dark me-3 text-decoration-none">
+        <a href="<?= h($back) ?>" class="text-dark me-3 text-decoration-none">
             <i class="fas fa-chevron-left"></i>
         </a>
         <span class="fw-bold">Bulk Notifications</span>
@@ -59,17 +61,18 @@ $course_list = $conn->query("SELECT DISTINCT course FROM users
 
     <div class="container">
         <?php echo $msg; ?>
-        
+
         <div class="card-custom">
             <form action="" method="POST">
+                <?= csrf_field() ?>
                 <div class="row g-2 mb-3">
                     <div class="col-12 mb-2">
                         <label class="form-label small fw-bold text-muted ms-1 text-uppercase">Target Program</label>
                         <select name="course_select" class="form-select" required>
                             <option value="" selected disabled>Select Course</option>
-                            <?php if($course_list->num_rows > 0): ?>
-                                <?php while($row = $course_list->fetch_assoc()): ?>
-                                    <option value="<?php echo $row['course']; ?>"><?php echo $row['course']; ?></option>
+                            <?php if ($course_list->num_rows > 0): ?>
+                                <?php while ($row = $course_list->fetch_assoc()): ?>
+                                    <option value="<?= h($row['course']) ?>"><?= h($row['course']) ?></option>
                                 <?php endwhile; ?>
                             <?php else: ?>
                                 <option disabled>No students registered yet</option>
@@ -88,7 +91,7 @@ $course_list = $conn->query("SELECT DISTINCT course FROM users
 
                 <div class="mb-4">
                     <label class="form-label small fw-bold text-muted ms-1 text-uppercase">Message Content</label>
-                    <textarea name="message" class="form-control" rows="4">Good day! This is a reminder to submit your pending medical requirements to the Health Office. Thank you!</textarea>
+                    <textarea name="message" class="form-control" rows="4" required>Good day! This is a reminder to submit your pending medical requirements to the Health Office. Thank you!</textarea>
                 </div>
 
                 <button type="submit" name="send_bulk" class="btn btn-primary w-100 btn-send shadow">

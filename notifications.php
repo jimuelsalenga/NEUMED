@@ -48,12 +48,12 @@ function render_notif(array $n, int $i): void {
     $unread = !$n['is_read'];
     ?>
     <div class="n-card n-notif mb-3 rise <?= $unread ? 'unread' : '' ?>" style="--i: <?= min($i, 6) ?>">
-        <div class="n-bubble <?= $style ?>"><i class="fas <?= $icon ?>"></i></div>
+        <div class="n-bubble <?= $style ?>"><i class="fas <?= $icon ?>" aria-hidden="true"></i></div>
         <div class="flex-fill">
             <div class="msg"><?= nl2br(h($n['message'])) ?></div>
             <div class="time"><?= h(time_ago($n['created_at'])) ?></div>
         </div>
-        <?php if ($unread): ?><span class="dot" aria-label="New"></span><?php endif; ?>
+        <?php if ($unread): ?><span class="dot"><span class="visually-hidden">New</span></span><?php endif; ?>
     </div>
     <?php
 }
@@ -65,6 +65,7 @@ function render_notif(array $n, int $i): void {
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#137a3a">
     <title>Notifications | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
     <script src="js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -77,7 +78,7 @@ function render_notif(array $n, int $i): void {
 
     <header class="n-sticky">
         <div class="n-topbar">
-            <a href="<?= h($back) ?>" class="n-iconbtn" aria-label="Back"><i class="fas fa-arrow-left"></i></a>
+            <a href="<?= h($back) ?>" class="n-iconbtn" aria-label="Back"><i class="fas fa-arrow-left" aria-hidden="true"></i></a>
             <h1 class="title">Notifications</h1>
         </div>
     </header>
@@ -97,12 +98,13 @@ function render_notif(array $n, int $i): void {
 
         <?php else: ?>
             <div class="n-empty">
-                <div class="bubble"><i class="fas fa-bell-slash"></i></div>
+                <div class="bubble"><i class="fas fa-bell-slash" aria-hidden="true"></i></div>
                 <h2>No notifications yet</h2>
                 <p class="small mb-0">You'll see an update here when a document is reviewed.</p>
             </div>
         <?php endif; ?>
     </main>
 
+    <?php include 'includes/app_foot.php'; ?>
 </body>
 </html>

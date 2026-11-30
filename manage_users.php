@@ -1,51 +1,66 @@
 <?php
-session_start();
-include('includes/db_conn.php');
+require_once 'includes/security.php';
+require_once 'includes/db_conn.php';
+require_login(['Admin']);
 
-if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'Admin') {
-    header("Location: index.php");
-    exit();
-}
-
+$allowed_roles = ['Student', 'Medical Staff', 'Admin'];
+$my_id = (int)$_SESSION['user_id'];
 $msg = "";
 
-if (isset($_POST['add_user'])) {
-    $name = mysqli_real_escape_string($conn, $_POST['fullname']);
-    $email = mysqli_real_escape_string($conn, $_POST['email']);
-    $role = $_POST['role'];
-    $pass = password_hash($_POST['password'], PASSWORD_DEFAULT);
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !csrf_valid()) {
+    $msg = "<div class='alert alert-danger py-2 small'>Session expired. Please try again.</div>";
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    try {
+        if (isset($_POST['add_user'])) {
+            $name  = trim($_POST['fullname'] ?? '');
+            $email = trim($_POST['email'] ?? '');
+            $role  = in_array($_POST['role'] ?? '', $allowed_roles, true) ? $_POST['role'] : 'Student';
+            $pass  = password_hash($_POST['password'] ?? '', PASSWORD_DEFAULT);
 
-    $sql = "INSERT INTO users (fullname, email, role, password) VALUES ('$name', '$email', '$role', '$pass')";
-    if ($conn->query($sql)) {
-        $msg = "<div class='alert alert-success py-2 small'>User added successfully!</div>";
+            $stmt = $conn->prepare("INSERT INTO users (fullname, email, role, password) VALUES (?, ?, ?, ?)");
+            $stmt->bind_param('ssss', $name, $email, $role, $pass);
+            $stmt->execute();
+            $stmt->close();
+            $msg = "<div class='alert alert-success py-2 small'>User added successfully!</div>";
+        }
+
+        if (isset($_POST['edit_user'])) {
+            $uid   = (int)($_POST['user_id'] ?? 0);
+            $name  = trim($_POST['fullname'] ?? '');
+            $email = trim($_POST['email'] ?? '');
+            $role  = in_array($_POST['role'] ?? '', $allowed_roles, true) ? $_POST['role'] : 'Student';
+
+            $stmt = $conn->prepare("UPDATE users SET fullname = ?, email = ?, role = ? WHERE id = ?");
+            $stmt->bind_param('sssi', $name, $email, $role, $uid);
+            $stmt->execute();
+            $stmt->close();
+            $msg = "<div class='alert alert-success py-2 small'>User updated successfully!</div>";
+        }
+
+        if (isset($_POST['delete_user'])) {
+            $did = (int)($_POST['delete_id'] ?? 0);
+            if ($did !== $my_id) {
+                $stmt = $conn->prepare("DELETE FROM users WHERE id = ?");
+                $stmt->bind_param('i', $did);
+                $stmt->execute();
+                $stmt->close();
+                header("Location: manage_users.php?msg=deleted");
+                exit();
+            }
+        }
+    } catch (mysqli_sql_exception $e) {
+        $msg = "<div class='alert alert-danger py-2 small'>That didn't work. The email may already be in use.</div>";
     }
 }
 
-if (isset($_POST['edit_user'])) {
-    $uid = $_POST['user_id'];
-    $name = mysqli_real_escape_string($conn, $_POST['fullname']);
-    $email = mysqli_real_escape_string($conn, $_POST['email']);
-    $role = $_POST['role'];
-
-    $sql = "UPDATE users SET fullname='$name', email='$email', role='$role' WHERE id='$uid'";
-    if ($conn->query($sql)) {
-        $msg = "<div class='alert alert-success py-2 small'>User updated successfully!</div>";
-    }
-}
-
-if (isset($_GET['delete_id'])) {
-    $did = $_GET['delete_id'];
-    if ($conn->query("DELETE FROM users WHERE id='$did'")) {
-        header("Location: manage_users.php?msg=deleted");
-        exit();
-    }
-}
-
-if(isset($_GET['msg']) && $_GET['msg'] == 'deleted') {
+if (isset($_GET['msg']) && $_GET['msg'] === 'deleted') {
     $msg = "<div class='alert alert-warning py-2 small'>User deleted successfully!</div>";
 }
 
-$users = $conn->query("SELECT id, fullname, role, email FROM users WHERE id != ".$_SESSION['user_id']." ORDER BY fullname ASC");
+$stmt = $conn->prepare("SELECT id, fullname, role, email FROM users WHERE id != ? ORDER BY fullname ASC");
+$stmt->bind_param('i', $my_id);
+$stmt->execute();
+$users = $stmt->get_result();
 ?>
 
 <!DOCTYPE html>
@@ -79,30 +94,38 @@ $users = $conn->query("SELECT id, fullname, role, email FROM users WHERE id != "
         <?php echo $msg; ?>
 
         <div class="row g-3">
-            <?php while($u = $users->fetch_assoc()): ?>
+            <?php while ($u = $users->fetch_assoc()): ?>
                 <div class="col-12 col-md-6">
                     <div class="card border-0 shadow-sm p-3 user-card">
                         <div class="d-flex justify-content-between align-items-start">
                             <div>
-                                <h6 class="mb-0 fw-bold"><?php echo $u['fullname']; ?></h6>
-                                <small class="text-muted d-block"><?php echo $u['email']; ?></small>
-                                <span class="badge bg-light text-dark border mt-2"><?php echo $u['role']; ?></span>
+                                <h6 class="mb-0 fw-bold"><?= h($u['fullname']) ?></h6>
+                                <small class="text-muted d-block"><?= h($u['email']) ?></small>
+                                <span class="badge bg-light text-dark border mt-2"><?= h($u['role']) ?></span>
                             </div>
                             <div class="dropdown">
                                 <button class="btn btn-light btn-sm rounded-circle" data-bs-toggle="dropdown">
                                     <i class="fas fa-ellipsis-v"></i>
                                 </button>
                                 <ul class="dropdown-menu dropdown-menu-end border-0 shadow-sm rounded-3">
-                                    <li><a class="dropdown-item py-2" href="#" data-bs-toggle="modal" data-bs-target="#editModal<?php echo $u['id']; ?>"><i class="fas fa-edit me-2 text-primary"></i> Edit</a></li>
+                                    <li><a class="dropdown-item py-2" href="#" data-bs-toggle="modal" data-bs-target="#editModal<?= (int)$u['id'] ?>"><i class="fas fa-edit me-2 text-primary"></i> Edit</a></li>
                                     <li><hr class="dropdown-divider"></li>
-                                    <li><a class="dropdown-item py-2 text-danger" href="?delete_id=<?php echo $u['id']; ?>" onclick="return confirm('Are you sure?')"><i class="fas fa-trash me-2"></i> Delete</a></li>
+                                    <li>
+                                        <form method="POST" onsubmit="return confirm('Are you sure?')">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="delete_id" value="<?= (int)$u['id'] ?>">
+                                            <button type="submit" name="delete_user" class="dropdown-item py-2 text-danger">
+                                                <i class="fas fa-trash me-2"></i> Delete
+                                            </button>
+                                        </form>
+                                    </li>
                                 </ul>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="modal fade" id="editModal<?php echo $u['id']; ?>" tabindex="-1">
+                <div class="modal fade" id="editModal<?= (int)$u['id'] ?>" tabindex="-1">
                     <div class="modal-dialog modal-dialog-centered">
                         <div class="modal-content border-0 rounded-4 shadow">
                             <div class="modal-header border-0">
@@ -110,23 +133,23 @@ $users = $conn->query("SELECT id, fullname, role, email FROM users WHERE id != "
                                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                             </div>
                             <form action="" method="POST">
+                                <?= csrf_field() ?>
                                 <div class="modal-body">
-                                    <input type="hidden" name="user_id" value="<?php echo $u['id']; ?>">
+                                    <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
                                     <div class="mb-3">
                                         <label class="small fw-bold">Full Name</label>
-                                        <input type="text" name="fullname" class="form-control border-0 bg-light" value="<?php echo $u['fullname']; ?>" required>
+                                        <input type="text" name="fullname" class="form-control border-0 bg-light" value="<?= h($u['fullname']) ?>" required>
                                     </div>
                                     <div class="mb-3">
                                         <label class="small fw-bold">Email</label>
-                                        <input type="email" name="email" class="form-control border-0 bg-light" value="<?php echo $u['email']; ?>" required>
+                                        <input type="email" name="email" class="form-control border-0 bg-light" value="<?= h($u['email']) ?>" required>
                                     </div>
                                     <div class="mb-3">
                                         <label class="small fw-bold">Role</label>
                                         <select name="role" class="form-select border-0 bg-light">
-                                            <option value="Student" <?php if($u['role']=='Student') echo 'selected'; ?>>Student</option>
-                                            <option value="Medical Staff" <?php if($u['role']=='Medical Staff') echo 'selected'; ?>>Medical Staff</option>
-                                            <!--option value="Enrollment Officer" <?php if($u['role']=='Enrollment Officer') echo 'selected'; ?>>Enrollment Officer</option-->
-                                            <option value="Admin" <?php if($u['role']=='Admin') echo 'selected'; ?>>Admin</option>
+                                            <?php foreach ($allowed_roles as $r): ?>
+                                                <option value="<?= h($r) ?>" <?= $u['role'] === $r ? 'selected' : '' ?>><?= h($r) ?></option>
+                                            <?php endforeach; ?>
                                         </select>
                                     </div>
                                 </div>
@@ -149,6 +172,7 @@ $users = $conn->query("SELECT id, fullname, role, email FROM users WHERE id != "
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <form action="" method="POST">
+                    <?= csrf_field() ?>
                     <div class="modal-body">
                         <div class="mb-3">
                             <input type="text" name="fullname" class="form-control border-0 bg-light py-2" placeholder="Full Name" required>
@@ -158,10 +182,9 @@ $users = $conn->query("SELECT id, fullname, role, email FROM users WHERE id != "
                         </div>
                         <div class="mb-3">
                             <select name="role" class="form-select border-0 bg-light py-2">
-                                <option value="Student">Student</option>
-                                <option value="Medical Staff">Medical Staff</option>
-                                <!--option value="Enrollment Officer">Enrollment Officer</option-->
-                                <option value="Admin">Admin</option>
+                                <?php foreach ($allowed_roles as $r): ?>
+                                    <option value="<?= h($r) ?>"><?= h($r) ?></option>
+                                <?php endforeach; ?>
                             </select>
                         </div>
                         <div class="mb-3">

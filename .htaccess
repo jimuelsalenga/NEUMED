@@ -1,0 +1,44 @@
+# NEUMed: faster pages and safer defaults.
+# Every block is wrapped so that a missing Apache module can't break the site.
+# If the site ever shows a "500 Internal Server Error" after adding this file, delete the file and tell me.
+
+# 1) Compress text files (CSS, JS, HTML, JSON): much smaller downloads
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css text/plain text/xml application/javascript text/javascript application/json image/svg+xml
+</IfModule>
+
+# 2) Browser caching
+<IfModule mod_expires.c>
+    ExpiresActive On
+    # Pictures and fonts rarely change
+    ExpiresByType image/png  "access plus 30 days"
+    ExpiresByType image/jpeg "access plus 30 days"
+    ExpiresByType image/webp "access plus 30 days"
+    ExpiresByType image/svg+xml "access plus 30 days"
+    ExpiresByType font/woff2 "access plus 1 year"
+    ExpiresByType application/font-woff2 "access plus 1 year"
+</IfModule>
+<IfModule mod_headers.c>
+    # CSS and JavaScript: always check for a newer copy (so your edits show up). Raise this before your final deployment.
+    <FilesMatch "\.(css|js)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+    <FilesMatch "\.woff2$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+
+    # 3) Safer defaults
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+</IfModule>
+
+# 4) Make sure fonts and the app manifest are served with the right type
+<IfModule mod_mime.c>
+    AddType font/woff2 .woff2
+    AddType application/manifest+json .webmanifest
+</IfModule>
+
+# Hide folder listings (remove the "#" at the start of the next line to switch it on)
+# Options -Indexes

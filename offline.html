@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#137a3a">
+    <title>You're offline | NEUMed</title>
+    <style>
+        :root { --bg: #f3f7f4; --surface: #fff; --text: #10231a; --muted: #5b6b62; --brand: #137a3a; --border: #e1eae4; }
+        @media (prefers-color-scheme: dark) {
+            :root { --bg: #0b1410; --surface: #13201a; --text: #e9f2ed; --muted: #9db3a8; --brand: #1f9d4f; --border: #23362c; }
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px;
+               font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); }
+        .card { width: 100%; max-width: 380px; text-align: center; padding: 34px 26px; background: var(--surface); border: 1px solid var(--border); border-radius: 28px; box-shadow: 0 14px 34px rgba(0,0,0,.10); }
+        img { width: 84px; height: 84px; border-radius: 50%; }
+        h1 { font-size: 1.5rem; margin: 18px 0 8px; letter-spacing: -.3px; }
+        p { color: var(--muted); line-height: 1.55; margin: 0 0 8px; font-size: .95rem; }
+        button { margin-top: 18px; width: 100%; height: 54px; border: 0; border-radius: 16px; font: inherit; font-weight: 700; font-size: 1rem; color: #fff; cursor: pointer;
+                 background: linear-gradient(135deg, #137a3a, #0b5a2a); }
+        button:active { transform: scale(.97); }
+        small { display: block; margin-top: 16px; color: var(--muted); font-size: .78rem; }
+    </style>
+</head>
+<body>
+    <main class="card">
+        <img src="img/logo.png" alt="New Era University seal">
+        <h1>You're offline</h1>
+        <p>NEUMed needs an internet connection to upload documents and check your clearance.</p>
+        <p>Your submitted documents are safe. Reconnect and try again.</p>
+        <button type="button" onclick="location.reload()">Try again</button>
+        <small>We'll reload automatically when you're back online.</small>
+    </main>
+    <script>window.addEventListener('online', function () { location.reload(); });</script>
+</body>
+</html>

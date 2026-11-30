@@ -2,7 +2,7 @@
 require_once 'includes/security.php';
 require_once 'includes/db_conn.php';
 require_once 'includes/status.php';
-require_login(['Medical Staff', 'Enrollment Officer', 'Admin']);
+require_login(['Medical Staff', 'Admin']);
 
 $back = home_for_role($_SESSION['role']);
 $student_id = (int)($_GET['id'] ?? 0);

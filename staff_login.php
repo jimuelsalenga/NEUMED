@@ -1,32 +1,30 @@
 <?php
-session_start();
-include('includes/db_conn.php');
+require_once 'includes/security.php';
+require_once 'includes/db_conn.php';
 
 if (isset($_SESSION['role'])) {
-    if ($_SESSION['role'] == 'Student') header("Location: student_dashboard.php");
-    elseif ($_SESSION['role'] == 'Medical Staff') header("Location: staff_dashboard.php");
-    elseif ($_SESSION['role'] == 'Enrollment Officer') header("Location: officer_dashboard.php");
-    else header("Location: admin_dashboard.php");
+    header("Location: " . home_for_role($_SESSION['role']));
     exit();
 }
 
 $error = "";
 if (isset($_POST['staff_login'])) {
-    $email = mysqli_real_escape_string($conn, $_POST['email']);
-    $password = mysqli_real_escape_string($conn, $_POST['password']); 
+    $email    = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
 
-    $query = "SELECT * FROM users WHERE email = '$email' AND password = '$password' AND role != 'Student'";
-    $result = $conn->query($query);
+    $stmt = $conn->prepare("SELECT * FROM users WHERE email = ? AND role IN ('Medical Staff', 'Admin')");
+    $stmt->bind_param('s', $email);
+    $stmt->execute();
+    $user = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
 
-    if ($result->num_rows > 0) {
-        $user = $result->fetch_assoc();
-        $_SESSION['user_id'] = $user['id'];
-        $_SESSION['role'] = $user['role'];
+    if ($user && password_matches($user['password'], $password)) {
+        session_regenerate_id(true);
+        $_SESSION['user_id']  = $user['id'];
+        $_SESSION['role']     = $user['role'];
         $_SESSION['fullname'] = $user['fullname'];
 
-        if ($_SESSION['role'] == 'Medical Staff') header("Location: staff_dashboard.php");
-        elseif ($_SESSION['role'] == 'Enrollment Officer') header("Location: officer_dashboard.php");
-        else header("Location: admin_dashboard.php");
+        header("Location: " . home_for_role($user['role']));
         exit();
     } else {
         $error = "Access Denied. Invalid staff credentials.";

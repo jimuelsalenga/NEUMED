@@ -1,5 +1,5 @@
 <?php
-// Shared logic used by the staff, officer, admin and Medical ID pages.
+// Shared logic used by the student, staff, officer and admin pages.
 // Include AFTER security.php and db_conn.php.
 
 /**
@@ -57,16 +57,6 @@ function compliance_heatmap(mysqli $conn): array {
     return $rows;
 }
 
-/** Add one in-app notification for a user. */
-function notify_user(mysqli $conn, int $user_id, string $message, string $type = 'Info'): bool {
-    $stmt = $conn->prepare("INSERT INTO notifications (user_id, message, type) VALUES (?, ?, ?)");
-    if (!$stmt) return false;
-    $stmt->bind_param('iss', $user_id, $message, $type);
-    $ok = $stmt->execute();
-    $stmt->close();
-    return $ok;
-}
-
 /** Record who did what (needed because this app handles medical records). */
 function audit_log(mysqli $conn, string $action, string $details = ''): void {
     $uid = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
@@ -77,4 +67,98 @@ function audit_log(mysqli $conn, string $action, string $details = ''): void {
     $stmt->bind_param('isss', $uid, $action, $details, $ip);
     @$stmt->execute();
     $stmt->close();
+}
+
+/* ------------------------------------------------------------------
+   Emails
+   ------------------------------------------------------------------ */
+
+/**
+ * Email one user. Does nothing (returns false) if mail isn't set up, the user turned
+ * emails off ($respectPrefs), or their address isn't verified yet.
+ */
+function send_notice_email(mysqli $conn, int $user_id, string $subject, string $heading, string $message,
+                           string $path = '', string $button = '', bool $respectPrefs = true): bool {
+    $stmt = @$conn->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+    if (!$stmt) return false;
+    $stmt->bind_param('i', $user_id);
+    $stmt->execute();
+    $u = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+
+    if (!$u || empty($u['email'])) return false;
+    if ($respectPrefs && (int)($u['email_notifications'] ?? 1) !== 1) return false;
+    if ((int)($u['email_verified'] ?? 1) !== 1) return false;
+
+    require_once __DIR__ . '/mailer.php';
+    $first = htmlspecialchars(explode(' ', trim($u['fullname']))[0], ENT_QUOTES, 'UTF-8');
+    $body  = "<p>Hi <b>$first</b>,</p><p>" . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . "</p>";
+    $url   = $path !== '' ? app_url($path) : null;
+    $foot  = $respectPrefs ? 'You can turn these emails off in Profile.' : '';
+
+    return send_mail($u['email'], $u['fullname'], $subject, email_shell($heading, $body, $url, $button, $foot));
+}
+
+/** Add one in-app notification. Review decisions are also emailed (if the student allows it). */
+function notify_user(mysqli $conn, int $user_id, string $message, string $type = 'Info'): bool {
+    $stmt = $conn->prepare("INSERT INTO notifications (user_id, message, type) VALUES (?, ?, ?)");
+    if (!$stmt) return false;
+    $stmt->bind_param('iss', $user_id, $message, $type);
+    $ok = $stmt->execute();
+    $stmt->close();
+
+    if ($ok && $type === 'Review') {
+        // The email only says what happened. The reviewer's note stays inside the app.
+        $short = trim(preg_split('/\s*Reason:/', $message)[0]);
+        send_notice_email($conn, $user_id, 'An update on your medical document', 'Document update',
+                          $short . ' Open NEUMed for the details.', 'student_dashboard.php', 'Open NEUMed');
+    }
+    return $ok;
+}
+
+/** Makes a one-time email verification link token (valid 24 hours). Returns null if asked too often. */
+function create_email_verification(mysqli $conn, int $user_id): ?string {
+    $stmt = @$conn->prepare(
+        "SELECT COUNT(*) AS c FROM email_verifications WHERE user_id = ? AND created_at > (NOW() - INTERVAL 15 MINUTE)"
+    );
+    if (!$stmt) return null; // migration_05.sql not run yet
+    $stmt->bind_param('i', $user_id);
+    $stmt->execute();
+    $recent = (int)$stmt->get_result()->fetch_assoc()['c'];
+    $stmt->close();
+    if ($recent >= 3) return null;
+
+    $token = bin2hex(random_bytes(32));
+    $hash  = hash('sha256', $token); // only the hash is saved
+    $stmt = $conn->prepare(
+        "INSERT INTO email_verifications (user_id, token_hash, expires_at)
+         VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 24 HOUR))"
+    );
+    $stmt->bind_param('is', $user_id, $hash);
+    $ok = $stmt->execute();
+    $stmt->close();
+    return $ok ? $token : null;
+}
+
+/** Emails the "verify your email" link. */
+function send_verification_email(mysqli $conn, int $user_id): bool {
+    $stmt = $conn->prepare("SELECT email, fullname FROM users WHERE id = ? LIMIT 1");
+    $stmt->bind_param('i', $user_id);
+    $stmt->execute();
+    $u = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$u) return false;
+
+    $token = create_email_verification($conn, $user_id);
+    if (!$token) return false;
+
+    require_once __DIR__ . '/mailer.php';
+    $first = htmlspecialchars(explode(' ', trim($u['fullname']))[0], ENT_QUOTES, 'UTF-8');
+    $body  = "<p>Hi <b>$first</b>,</p><p>Welcome to NEUMed! Tap the button to confirm your email and activate your account. This link works for 24 hours.</p>";
+
+    return send_mail(
+        $u['email'], $u['fullname'], 'Verify your NEUMed email',
+        email_shell('Verify your email', $body, app_url('verify_email.php?token=' . $token), 'Verify my email',
+                    "Didn't create an account? You can ignore this email.")
+    );
 }
