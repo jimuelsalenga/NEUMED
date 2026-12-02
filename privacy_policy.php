@@ -20,6 +20,7 @@ $back_href  = $logged_in ? 'profile.php' : 'index.php';
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#137a3a">
     <title>Privacy Policy | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
     <script src="js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -70,6 +71,8 @@ $back_href  = $logged_in ? 'profile.php' : 'index.php';
                 <li><strong>Account details:</strong> your name, student number, NEU email, program, year level, and your password (stored scrambled, so nobody can read it).</li>
                 <li><strong>Medical documents you upload:</strong> your Chest X-Ray and Physical Examination, plus the clinic's decision and any notes.</li>
                 <li><strong>Activity records:</strong> when you sign in, and when clinic staff open a student's document.</li>
+                <li><strong>Your photo (optional):</strong> if you add one, it is shown on your Medical ID and certificate.</li>
+                <li><strong>Feedback (optional):</strong> your answers to the usability questions, which we use to improve NEUMed.</li>
                 <li><strong>On your device:</strong> a sign-in session cookie and your light or dark theme choice.</li>
             </ul>
             <p class="mt-3 mb-0">Health information is <strong>sensitive personal information</strong> under the law, so we ask for your consent when you create your account and handle it with extra care.</p>
@@ -89,7 +92,7 @@ $back_href  = $logged_in ? 'profile.php' : 'index.php';
             <div class="head"><span class="n-bubble idle"><i class="fas fa-users"></i></span><h2>Who can see it</h2></div>
             <ul>
                 <li><strong>You:</strong> all of your own information.</li>
-                <li><strong>University Clinic staff and system administrators:</strong> can open your medical documents, only to review them or in a medical emergency. Each time is recorded.</li>
+                <li><strong>University Clinic staff and system administrators:</strong> can open your medical documents and profile photo, only to review them or in a medical emergency. Each time is recorded.</li>
                 <li><strong>Professors or other people you show your Medical ID to:</strong> see your name, student number, program, year level, and cleared status. They do not see your documents.</li>
                 <li><strong>Others:</strong> only when the law requires us to share it. We do not sell your data.</li>
             </ul>

@@ -3,7 +3,6 @@ require_once 'includes/security.php';
 require_once 'includes/db_conn.php';
 require_login(['Admin']);
 session_start();
-include('includes/db_conn.php');
 
 if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'Admin') {
     header("Location: index.php");

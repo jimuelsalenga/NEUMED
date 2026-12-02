@@ -45,10 +45,6 @@ if (!in_array($mime, ['image/jpeg', 'image/png'], true)) {
     exit('Unsupported file type.');
 }
 
-if (!$isOwner) {
-    audit_log($conn, 'view_photo', "profile photo of user #$id");
-}
-
 header('Content-Type: ' . $mime);
 header('Content-Length: ' . filesize($full));
 header('X-Content-Type-Options: nosniff');

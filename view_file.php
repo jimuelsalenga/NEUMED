@@ -45,7 +45,11 @@ if (!isset($types[$mime])) {
 
 // Staff opening someone else's medical file is recorded (needs migration_02.sql)
 if (!$isOwner) {
-    audit_log($conn, 'view_document', "submission #$id (student {$sub['student_id']})");
+    $why = '';
+    if (!empty($_SESSION['emergency']['reason']) && time() - (int)($_SESSION['emergency']['at'] ?? 0) < 600) {
+        $why = ' [emergency: ' . $_SESSION['emergency']['reason'] . ']';
+    }
+    audit_log($conn, 'view_document', "submission #$id (student {$sub['student_id']})" . $why);
 }
 
 header('Content-Type: ' . $mime);

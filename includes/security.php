@@ -46,8 +46,8 @@ function home_for_role(string $role): string {
     switch ($role) {
         case 'Student':            return 'student_dashboard.php';
         case 'Medical Staff':      return 'staff_dashboard.php';
-        case 'Enrollment Officer': return 'officer_dashboard.php';
-        default:                   return 'admin_dashboard.php';
+        case 'Admin':              return 'admin_dashboard.php';
+        default:                   return 'logout.php'; // an account with an unknown role is signed out, never looped
     }
 }
 

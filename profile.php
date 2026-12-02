@@ -66,7 +66,7 @@ if ($role === 'Student') {
     $subtitle = trim(($user['course'] ?: '') . ($user['course'] && $user['year'] ? ' • ' : '') . ($user['year'] ?: ''));
     $subtitle = $subtitle ?: 'Student';
 } else {
-    $depts = ['Medical Staff' => 'University Clinic', 'Enrollment Officer' => 'Enrollment Office', 'Admin' => 'Administration'];
+    $depts = ['Medical Staff' => 'University Clinic', 'Admin' => 'Administration'];
     $subtitle = $role . ' • ' . ($depts[$role] ?? 'NEUMed');
 }
 
@@ -74,13 +74,9 @@ if ($role === 'Student') {
 $staff_tabs = [
     'Medical Staff' => [
         ['staff_dashboard.php',    'fa-clipboard-list', 'Requests'],
+        ['student_list.php',       'fa-users',          'Students'],
         ['batch_approval.php',     'fa-layer-group',    'Batch'],
         ['emergency_override.php', 'fa-shield-halved',  'Emergency'],
-        ['profile.php',            'fa-user',           'Profile'],
-    ],
-    'Enrollment Officer' => [
-        ['officer_dashboard.php',  'fa-chart-pie',      'Heatmap'],
-        ['student_list.php',       'fa-users',          'Students'],
         ['profile.php',            'fa-user',           'Profile'],
     ],
     'Admin' => [
@@ -265,7 +261,7 @@ $idle_minutes = (int)(IDLE_TIMEOUT_SECONDS / 60);
         <?php include('includes/navbar.php'); ?>
     <?php elseif ($tabs): ?>
         <nav class="dock" aria-label="Main navigation"
-             style="grid-template-columns: repeat(<?= count($tabs) ?>, 1fr); max-width: <?= count($tabs) > 3 ? 460 : 360 ?>px;">
+             style="grid-template-columns: repeat(<?= count($tabs) ?>, 1fr); max-width: <?= count($tabs) > 4 ? 520 : (count($tabs) > 3 ? 460 : 360) ?>px;">
             <?php foreach ($tabs as [$href, $icon, $label]): $active = ($href === 'profile.php'); ?>
                 <a href="<?= $href ?>" class="<?= $active ? 'active' : '' ?>" <?= $active ? 'aria-current="page"' : '' ?>>
                     <span class="ico"><i class="fas <?= $icon ?>"></i></span>
