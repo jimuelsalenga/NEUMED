@@ -1,10 +1,14 @@
 <?php
 require_once 'includes/security.php';
+require_once 'includes/db_conn.php';
+require_once 'includes/home_data.php';
 
-// ---- TODO before your defense: fill these in with the real details from your school ----
+// The email and phone are set by the Admin in Admin > Clinic & settings
+$contact       = site_contact($conn);
 $dpo_name      = 'Data Protection Officer';
-$dpo_email     = 'privacy@neu.edu.ph';        // TODO: the real Data Privacy Office email
-$dpo_phone     = '';                           // TODO: the real phone number (leave empty to hide it)
+$dpo_email     = $contact['dpo_email'];
+$dpo_phone     = $contact['dpo_phone'];
+// ---- TODO before your defense: confirm the retention text with the school ----
 $retention     = 'for as long as you are enrolled, and afterward only as long as the university\'s records policy requires'; // TODO: confirm with the school
 $last_updated  = 'November 19, 2026';
 // -----------------------------------------------------------------------------------------

@@ -1,10 +1,13 @@
 <?php
 require_once 'includes/security.php';
+require_once 'includes/db_conn.php';
+require_once 'includes/home_data.php';
 require_login(['Student']);
 
-// TODO: replace with the real University Clinic contact details before your defense
-$support_email = 'clinic@neu.edu.ph';
-$support_hours = '8 AM - 5 PM';
+// The Admin sets these in Admin > Clinic & settings
+$contact = site_contact($conn);
+$support_email = $contact['support_email'];
+$support_hours = $contact['support_hours'];
 
 $faqs = [
     ['How do I upload a requirement?',

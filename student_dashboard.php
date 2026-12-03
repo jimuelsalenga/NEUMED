@@ -67,7 +67,7 @@ $stmt->close();
 
 // Deadline (only while the student is not cleared yet) and clinic info
 $deadline    = $cleared ? null : deadline_info($conn);
-$clinic      = require __DIR__ . '/includes/clinic_config.php';
+$clinic      = clinic_info($conn);
 $clinic_open = clinic_open_now($clinic);
 
 // Status color (from status.php) -> pill/bubble style

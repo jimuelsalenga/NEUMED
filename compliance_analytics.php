@@ -1,150 +1,140 @@
 <?php
-session_start();
-include('includes/db_conn.php');
+require_once 'includes/security.php';
+require_once 'includes/db_conn.php';
+require_once 'includes/helpers.php';
+require_once 'includes/admin.php';
+require_login(['Admin']);
 
-if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'Admin') {
-    header("Location: index.php");
+staff_sync_clearance($conn);
+
+$students = (int)$conn->query("SELECT COUNT(*) AS c FROM users WHERE role = 'Student'")->fetch_assoc()['c'];
+$cleared  = (int)$conn->query("SELECT COUNT(*) AS c FROM users WHERE role = 'Student' AND clearance_status = 'Cleared'")->fetch_assoc()['c'];
+$rate     = $students > 0 ? (int)round($cleared / $students * 100) : 0;
+
+// Programs and years, best first
+$groups = compliance_heatmap($conn);
+usort($groups, function ($a, $b) { return $b['pct'] <=> $a['pct'] ?: strcmp($a['label'], $b['label']); });
+
+// ---- CSV download ----
+if (isset($_GET['export'])) {
+    audit_log($conn, 'export_report', 'compliance report downloaded');
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="neumed-compliance-' . date('Y-m-d') . '.csv"');
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, ['Program and year', 'Students', 'Cleared', 'Cleared %']);
+    foreach ($groups as $g) { fputcsv($out, [$g['label'], $g['total'], $g['cleared'], $g['pct']]); }
+    fputcsv($out, ['All students', $students, $cleared, $rate]);
+    fclose($out);
     exit();
 }
 
-$total_students_query = $conn->query("SELECT COUNT(*) as total FROM users WHERE role = 'Student'");
-$total_students = $total_students_query->fetch_assoc()['total'] ?? 0;
+// ---- Documents ----
+$status = ['Pending' => 0, 'Approved' => 0, 'Sent back' => 0];
+$res = $conn->query("SELECT status, COUNT(*) AS c FROM submissions GROUP BY status");
+while ($r = $res->fetch_assoc()) {
+    if ($r['status'] === 'Pending')       $status['Pending']  += (int)$r['c'];
+    elseif ($r['status'] === 'Approved')  $status['Approved'] += (int)$r['c'];
+    else                                  $status['Sent back'] += (int)$r['c'];
+}
+$stale = (int)$conn->query("SELECT COUNT(*) AS c FROM submissions WHERE status = 'Pending' AND uploaded_at < (NOW() - INTERVAL 3 DAY)")->fetch_assoc()['c'];
 
-$cleared_query = $conn->query("SELECT COUNT(*) as total FROM users WHERE role = 'Student' AND clearance_status = 'Cleared'");
-$cleared_count = $cleared_query->fetch_assoc()['total'] ?? 0;
+$avg_min = null;
+if (has_column($conn, 'submissions', 'reviewed_at')) {
+    $r = $conn->query("SELECT AVG(TIMESTAMPDIFF(MINUTE, uploaded_at, reviewed_at)) AS m FROM submissions WHERE reviewed_at IS NOT NULL AND reviewed_at >= uploaded_at");
+    $m = $r->fetch_assoc()['m'];
+    if ($m !== null) $avg_min = (float)$m;
+}
+function human_minutes(float $m): string {
+    if ($m < 60)   return round($m) . ' min';
+    if ($m < 1440) return round($m / 60, 1) . ' hr';
+    return round($m / 1440, 1) . ' days';
+}
 
-$cleared_percent = ($total_students > 0) ? round(($cleared_count / $total_students) * 100) : 0;
-
-$course_stats = $conn->query("SELECT course, year, 
-                             COUNT(*) as total,
-                             SUM(CASE WHEN clearance_status = 'Cleared' THEN 1 ELSE 0 END) as cleared
-                             FROM users 
-                             WHERE role = 'Student' 
-                             AND course IS NOT NULL
-                             GROUP BY course, year 
-                             ORDER BY cleared DESC LIMIT 5");
+// ---- Per requirement ----
+$reqs = $conn->query(
+    "SELECT r.req_name,
+            COUNT(s.id) AS uploaded,
+            COALESCE(SUM(s.status = 'Approved'), 0) AS approved,
+            COALESCE(SUM(s.status = 'Pending'), 0) AS pending
+       FROM requirements r LEFT JOIN submissions s ON s.document_type = r.req_name
+      WHERE r.is_active = 1 GROUP BY r.id, r.req_name ORDER BY r.id ASC"
+)->fetch_all(MYSQLI_ASSOC);
 ?>
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Compliance Analytics | NEUMED</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#137a3a">
+    <title>Reports | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
+    <script src="js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <style>
-        body { background: #f8fafc; padding-bottom: 50px; font-family: 'Segoe UI', sans-serif; }
-        .analytics-card { border: none; border-radius: 25px; background: #fff; }
-        .progress { height: 10px; border-radius: 10px; background: #f1f5f9; }
-        .course-item { 
-            background: white; 
-            border-radius: 20px; 
-            padding: 20px; 
-            margin-bottom: 12px; 
-            border: 1px solid rgba(0,0,0,0.03);
-            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.02);
-        }
-        .rate-circle {
-            width: 120px;
-            height: 120px;
-            border: 8px solid #e2e8f0;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin: 0 auto;
-            border-top-color: #2563eb; /* Primary Color Indicator */
-            transform: rotate(45deg);
-        }
-        .rate-text { transform: rotate(-45deg); }
-        
-        @media print {
-            .btn-print, .sticky-top { display: none; }
-            body { background: #fff; }
-            .course-item { border: 1px solid #ddd; box-shadow: none; }
-        }
-    </style>
+    <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
+<body class="app">
 
-    <div class="p-3 bg-white border-bottom mb-4 d-flex align-items-center sticky-top shadow-sm">
-        <a href="admin_dashboard.php" class="btn btn-light rounded-circle me-3">
-            <i class="fas fa-chevron-left"></i>
-        </a>
-        <span class="fw-bold text-dark">University Compliance Report</span>
-    </div>
+    <header class="n-sticky">
+        <div class="n-topbar">
+            <a href="admin_dashboard.php" class="n-iconbtn" aria-label="Back"><i class="fas fa-arrow-left" aria-hidden="true"></i></a>
+            <h1 class="title">Reports</h1>
+        </div>
+    </header>
 
-    <div class="container">
-        
-        <div class="card analytics-card shadow-sm mb-4">
-            <div class="card-body p-4 text-center">
-                <h6 class="text-muted small fw-bold text-uppercase mb-4">Overall Clearance Rate</h6>
-                
-                <div class="rate-circle mb-3">
-                    <div class="rate-text text-center">
-                        <h2 class="fw-bold text-primary mb-0"><?php echo $cleared_percent; ?>%</h2>
-                        <small class="text-muted" style="font-size: 10px;">SUCCESS</small>
-                    </div>
-                </div>
-                
-                <div class="row mt-4">
-                    <div class="col-6 border-end">
-                        <h5 class="fw-bold mb-0 text-success"><?php echo $cleared_count; ?></h5>
-                        <small class="text-muted">Cleared</small>
-                    </div>
-                    <div class="col-6">
-                        <h5 class="fw-bold mb-0 text-secondary"><?php echo $total_students; ?></h5>
-                        <small class="text-muted">Total Enrollees</small>
-                    </div>
-                </div>
-            </div>
+    <main class="n-page pt-3">
+
+        <div class="print-only mb-3">
+            <div class="fw-bold" style="font-size:1.2rem;">New Era University: Medical clearance report</div>
+            <div class="small">Printed <?= h(date('F j, Y')) ?></div>
         </div>
 
-        <div class="d-flex justify-content-between align-items-center mb-3 px-1">
-            <h6 class="fw-bold m-0">Top 5 Compliant Groups</h6>
-            <i class="fas fa-filter text-muted small"></i>
-        </div>
-        
-        <?php if ($course_stats->num_rows > 0): ?>
-            <?php while($row = $course_stats->fetch_assoc()): 
-                $c_total = $row['total'];
-                $c_cleared = $row['cleared'];
-                $c_percent = ($c_total > 0) ? round(($c_cleared / $c_total) * 100) : 0;
-            ?>
-                <div class="course-item">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
-                        <div style="max-width: 80%;">
-                            <div class="fw-bold small text-dark"><?php echo $row['course']; ?></div>
-                            <div class="badge bg-primary-subtle text-primary p-1 px-2 mt-1" style="font-size: 9px; border-radius: 5px;">
-                                <?php echo $row['year']; ?> Year Level
-                            </div>
-                        </div>
-                        <div class="fw-bold text-primary"><?php echo $c_percent; ?>%</div>
-                    </div>
-                    <div class="progress mt-3" style="height: 8px;">
-                        <div class="progress-bar bg-primary shadow-sm" style="width: <?php echo $c_percent; ?>%"></div>
-                    </div>
-                    <div class="d-flex justify-content-between mt-2" style="font-size: 10px; color: #64748b;">
-                        <span>Progress: <?php echo $c_cleared; ?> / <?php echo $c_total; ?></span>
-                        <span><?php echo ($c_total - $c_cleared); ?> Pending</span>
-                    </div>
+        <section class="n-card p-4 text-center mb-3 rise">
+            <div class="n-score"><strong><?= $rate ?>%</strong><span>cleared</span></div>
+            <div class="fw-bold"><?= $cleared ?> of <?= $students ?> students are medically cleared</div>
+        </section>
+
+        <section class="n-stats rise" style="--i:1">
+            <div class="n-card n-stat"><div class="v"><?= $status['Pending'] ?></div><div class="l">Waiting for review</div></div>
+            <div class="n-card n-stat <?= $stale > 0 ? 'alert-wait' : '' ?>"><div class="v"><?= $stale ?></div><div class="l">Waiting more than 3 days</div></div>
+            <div class="n-card n-stat"><div class="v"><?= $avg_min !== null ? h(human_minutes($avg_min)) : '-' ?></div><div class="l">Average time to review</div></div>
+            <div class="n-card n-stat"><div class="v"><?= $status['Sent back'] ?></div><div class="l">Sent back to students</div></div>
+        </section>
+
+        <h2 class="n-section-title">By requirement</h2>
+        <section class="n-card p-4 mb-3 rise" style="--i:2">
+            <?php foreach ($reqs as $r): $up = (int)$r['uploaded']; $ap = (int)$r['approved']; $pct = $students > 0 ? (int)round($ap / $students * 100) : 0; ?>
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between small fw-bold mb-1"><span><?= h($r['req_name']) ?></span><span><?= $ap ?> approved</span></div>
+                    <div class="n-meter"><div style="width: <?= $pct ?>%"></div></div>
+                    <div class="muted" style="font-size:.72rem; margin-top:4px;"><?= $up ?> uploaded &middot; <?= (int)$r['pending'] ?> waiting &middot; <?= max(0, $students - $up) ?> students have not uploaded it</div>
                 </div>
-            <?php endwhile; ?>
-        <?php else: ?>
-            <div class="card analytics-card text-center py-5">
-                <i class="fas fa-chart-line fa-3x mb-3 text-light"></i>
-                <p class="text-muted">No student data found yet.</p>
-            </div>
-        <?php endif; ?>
+            <?php endforeach; ?>
+            <?php if (!$reqs): ?><p class="muted small mb-0">No active requirements.</p><?php endif; ?>
+        </section>
 
-        <div class="mt-4">
-            <button onclick="window.print()" class="btn btn-dark w-100 py-3 rounded-pill fw-bold shadow-sm btn-print">
-                <i class="fas fa-file-pdf me-2 text-warning"></i> Export Compliance Report
-            </button>
+        <h2 class="n-section-title">By program and year</h2>
+        <section class="n-card p-4 mb-3 rise" style="--i:3">
+            <?php foreach ($groups as $g): ?>
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between small fw-bold mb-1"><span><?= h($g['label']) ?></span><span><?= $g['cleared'] ?>/<?= $g['total'] ?> &middot; <?= $g['pct'] ?>%</span></div>
+                    <div class="n-meter"><div style="width: <?= $g['pct'] ?>%"></div></div>
+                </div>
+            <?php endforeach; ?>
+            <?php if (!$groups): ?><p class="muted small mb-0">No students yet.</p><?php endif; ?>
+        </section>
+
+        <div class="d-flex gap-2 no-print mb-4">
+            <button type="button" class="n-btn n-btn-primary flex-fill" onclick="window.print()"><i class="fas fa-print" aria-hidden="true"></i> Print</button>
+            <a href="compliance_analytics.php?export=1" class="n-btn n-btn-ghost flex-fill"><i class="fas fa-file-csv" aria-hidden="true"></i> CSV</a>
         </div>
+    </main>
 
-    </div>
-
+    <?php staff_nav(); ?>
+    <script src="js/app.js"></script>
 </body>
 </html>

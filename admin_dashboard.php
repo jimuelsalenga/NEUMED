@@ -1,163 +1,126 @@
 <?php
 require_once 'includes/security.php';
 require_once 'includes/db_conn.php';
+require_once 'includes/helpers.php';
+require_once 'includes/admin.php';
 require_login(['Admin']);
-session_start();
 
-if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'Admin') {
-    header("Location: index.php");
-    exit();
+$first = explode(' ', trim($_SESSION['fullname']))[0];
+staff_sync_clearance($conn);
+$flash = staff_flash_get();
+
+// ---- People ----
+$roles = ['Student' => 0, 'Medical Staff' => 0, 'Admin' => 0];
+$res = $conn->query("SELECT role, COUNT(*) AS c FROM users GROUP BY role");
+while ($r = $res->fetch_assoc()) {
+    if (isset($roles[$r['role']])) $roles[$r['role']] = (int)$r['c'];
 }
 
-$total_users = $conn->query("SELECT COUNT(*) as total FROM users")->fetch_assoc()['total'];
-$total_docs = $conn->query("SELECT COUNT(*) as total FROM submissions")->fetch_assoc()['total'];
-$pending_docs = $conn->query("SELECT COUNT(*) as total FROM submissions WHERE status = 'Pending'")->fetch_assoc()['total'];
-$cleared_students = $conn->query("SELECT COUNT(*) as total FROM users WHERE role = 'Student' AND clearance_status = 'Cleared'")->fetch_assoc()['total'];
-?>
+$cleared = (int)$conn->query("SELECT COUNT(*) AS c FROM users WHERE role = 'Student' AND clearance_status = 'Cleared'")->fetch_assoc()['c'];
+$cleared_pct = $roles['Student'] > 0 ? (int)round($cleared / $roles['Student'] * 100) : 0;
 
+// ---- Documents ----
+$pending = (int)$conn->query("SELECT COUNT(*) AS c FROM submissions WHERE status = 'Pending'")->fetch_assoc()['c'];
+$stale   = (int)$conn->query("SELECT COUNT(*) AS c FROM submissions WHERE status = 'Pending' AND uploaded_at < (NOW() - INTERVAL 5 DAY)")->fetch_assoc()['c'];
+
+// ---- Things that need the Admin ----
+$del_pending = 0;
+$res = @$conn->query("SELECT COUNT(*) AS c FROM deletion_requests WHERE status = 'Pending'");
+if ($res) $del_pending = (int)$res->fetch_assoc()['c'];
+
+$sus_avg = null;
+$sus_n = 0;
+$res = @$conn->query("SELECT COUNT(*) AS n, AVG(sus_score) AS a FROM feedback");
+if ($res) {
+    $row = $res->fetch_assoc();
+    $sus_n = (int)$row['n'];
+    $sus_avg = $sus_n > 0 ? round((float)$row['a'], 1) : null;
+}
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Dashboard | NEUMED</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#137a3a">
+    <title>Admin | NEUMed</title>
+    <?php include 'includes/pwa_head.php'; ?>
+    <script src="js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <style>
-        body { background: #f0f2f5; padding-bottom: 90px; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
-        .admin-header { 
-            background: linear-gradient(135deg, #212529 0%, #343a40 100%); 
-            color: white; 
-            padding: 40px 20px; 
-            border-radius: 0 0 30px 30px; 
-            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
-        }
-        .stat-card { 
-            border: none; 
-            border-radius: 20px; 
-            transition: transform 0.2s;
-        }
-        .stat-card:active { transform: scale(0.95); }
-        .menu-card {
-            background: white;
-            border-radius: 20px;
-            padding: 20px;
-            display: flex;
-            align-items: center;
-            text-decoration: none;
-            color: #333;
-            margin-bottom: 15px;
-            border: 1px solid rgba(0,0,0,0.05);
-            transition: 0.3s;
-        }
-        .menu-card:hover { background: #f8f9fa; box-shadow: 0 5px 15px rgba(0,0,0,0.05); }
-        .icon-box {
-            width: 50px;
-            height: 50px;
-            border-radius: 15px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin-right: 15px;
-            font-size: 1.2rem;
-        }
-    </style>
+    <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
+<body class="app">
 
-    <div class="admin-header text-center mb-4">
-        <div class="mb-2">
-            <i class="fas fa-user-shield fa-2x text-info"></i>
+    <header class="n-appbar">
+        <div class="brand">
+            <img src="img/logo.png" alt="">
+            <span class="wordmark">NEU<em>Med</em></span>
+            <span class="n-pill bad ms-1">Admin</span>
         </div>
-        <h4 class="fw-bold mb-0">System Administrator</h4>
-        <p class="small opacity-75">NEUMED Infrastructure & Control</p>
-    </div>
+    </header>
 
-    <div class="container">
-        <div class="row g-2 mb-4">
-            <div class="col-6">
-                <div class="card stat-card shadow-sm p-3 border-start border-info border-4">
-                    <small class="text-muted d-block text-uppercase fw-bold" style="font-size: 10px;">Total Users</small>
-                    <h4 class="fw-bold m-0"><?php echo $total_users; ?></h4>
-                </div>
-            </div>
-            <div class="col-6">
-                <div class="card stat-card shadow-sm p-3 border-start border-success border-4">
-                    <small class="text-muted d-block text-uppercase fw-bold" style="font-size: 10px;">Cleared</small>
-                    <h4 class="fw-bold m-0"><?php echo $cleared_students; ?></h4>
-                </div>
-            </div>
-            <div class="col-6">
-                <div class="card stat-card shadow-sm p-3 border-start border-warning border-4">
-                    <small class="text-muted d-block text-uppercase fw-bold" style="font-size: 10px;">Pending Review</small>
-                    <h4 class="fw-bold m-0 text-warning"><?php echo $pending_docs; ?></h4>
-                </div>
-            </div>
-            <div class="col-6">
-                <div class="card stat-card shadow-sm p-3 border-start border-primary border-4">
-                    <small class="text-muted d-block text-uppercase fw-bold" style="font-size: 10px;">Total Files</small>
-                    <h4 class="fw-bold m-0"><?php echo $total_docs; ?></h4>
-                </div>
-            </div>
-        </div>
+    <main class="n-page">
 
-        <h6 class="fw-bold mb-3 px-1">Infrastructure Management</h6>
+        <section class="pt-4 pb-3 rise">
+            <p class="muted small fw-bold mb-1">System administration</p>
+            <h1 class="fw-bold m-0" style="font-size: 1.7rem;">Hi, <?= h($first) ?> 👋</h1>
+        </section>
 
-        <a href="manage_users.php" class="menu-card shadow-sm">
-            <div class="icon-box bg-primary text-white shadow-sm"><i class="fas fa-users-cog"></i></div>
-            <div class="flex-grow-1">
-                <div class="fw-bold">Role Access Control</div>
-                <small class="text-muted">Manage student, staff & admin accounts</small>
+        <?php if ($del_pending > 0 || $stale > 0): ?>
+            <h2 class="n-section-title" style="margin-top:6px;">Needs your attention</h2>
+            <?php if ($del_pending > 0): ?>
+                <a href="deletion_requests.php" class="n-card d-flex align-items-center gap-3 p-3 mb-2 rise">
+                    <div class="n-bubble bad"><i class="fas fa-user-xmark" aria-hidden="true"></i></div>
+                    <div class="flex-fill"><div class="fw-bold small"><?= $del_pending ?> account deletion request<?= $del_pending === 1 ? '' : 's' ?></div><div class="muted" style="font-size:.75rem;">Students asked to delete their data.</div></div>
+                    <i class="fas fa-chevron-right muted small" aria-hidden="true"></i>
+                </a>
+            <?php endif; ?>
+            <?php if ($stale > 0): ?>
+                <div class="n-card d-flex align-items-center gap-3 p-3 mb-2 rise">
+                    <div class="n-bubble wait"><i class="fas fa-hourglass-half" aria-hidden="true"></i></div>
+                    <div class="flex-fill"><div class="fw-bold small"><?= $stale ?> document<?= $stale === 1 ? '' : 's' ?> waiting more than 5 days</div><div class="muted" style="font-size:.75rem;">The clinic staff may need a reminder.</div></div>
+                </div>
+            <?php endif; ?>
+        <?php endif; ?>
+
+        <h2 class="n-section-title">At a glance</h2>
+        <section class="n-stats rise">
+            <div class="n-card n-stat"><div class="v"><?= $roles['Student'] ?></div><div class="l">Students</div></div>
+            <div class="n-card n-stat"><div class="v"><?= $cleared_pct ?>%</div><div class="l">Cleared (<?= $cleared ?> students)</div></div>
+            <div class="n-card n-stat"><div class="v"><?= $pending ?></div><div class="l">Documents waiting</div></div>
+            <div class="n-card n-stat"><div class="v"><?= $roles['Medical Staff'] ?> / <?= $roles['Admin'] ?></div><div class="l">Staff / Admins</div></div>
+        </section>
+
+        <h2 class="n-section-title">Manage</h2>
+        <section class="n-tools rise" style="--i:1">
+            <a href="manage_users.php" class="n-card n-tool"><span class="n-bubble ok"><i class="fas fa-users-gear" aria-hidden="true"></i></span><span class="t">Users &amp; roles</span></a>
+            <a href="policy_management.php" class="n-card n-tool"><span class="n-bubble ok"><i class="fas fa-file-medical" aria-hidden="true"></i></span><span class="t">Requirements</span></a>
+            <a href="admin_settings.php" class="n-card n-tool"><span class="n-bubble wait"><i class="fas fa-sliders" aria-hidden="true"></i></span><span class="t">Clinic &amp; settings</span></a>
+            <a href="announcements_admin.php" class="n-card n-tool"><span class="n-bubble wait"><i class="fas fa-bullhorn" aria-hidden="true"></i></span><span class="t">Announcements</span></a>
+            <a href="deletion_requests.php" class="n-card n-tool"><span class="n-bubble bad"><i class="fas fa-user-xmark" aria-hidden="true"></i></span><span class="t">Deletion requests<?= $del_pending ? ' (' . $del_pending . ')' : '' ?></span></a>
+            <a href="audit_viewer.php" class="n-card n-tool"><span class="n-bubble idle"><i class="fas fa-clipboard-list" aria-hidden="true"></i></span><span class="t">Activity log</span></a>
+            <a href="compliance_analytics.php" class="n-card n-tool"><span class="n-bubble ok"><i class="fas fa-chart-column" aria-hidden="true"></i></span><span class="t">Reports</span></a>
+            <a href="system_maintenance.php" class="n-card n-tool"><span class="n-bubble idle"><i class="fas fa-screwdriver-wrench" aria-hidden="true"></i></span><span class="t">Backup &amp; system</span></a>
+        </section>
+
+        <a href="feedback_results.php" class="n-card d-flex align-items-center gap-3 p-3 mt-3 rise" style="--i:2">
+            <div class="n-bubble ok"><i class="fas fa-comment-dots" aria-hidden="true"></i></div>
+            <div class="flex-fill">
+                <div class="fw-bold small">User feedback (SUS)</div>
+                <div class="muted" style="font-size:.75rem;"><?= $sus_avg !== null ? 'Average ' . $sus_avg . ' out of 100 from ' . $sus_n . ' response' . ($sus_n === 1 ? '' : 's') : 'No responses yet' ?></div>
             </div>
-            <i class="fas fa-chevron-right text-muted small"></i>
+            <i class="fas fa-chevron-right muted small" aria-hidden="true"></i>
         </a>
 
-        <a href="policy_management.php" class="menu-card shadow-sm">
-            <div class="icon-box bg-success text-white shadow-sm"><i class="fas fa-file-medical"></i></div>
-            <div class="flex-grow-1">
-                <div class="fw-bold">Policy Management</div>
-                <small class="text-muted">Update medical requirements</small>
-            </div>
-            <i class="fas fa-chevron-right text-muted small"></i>
-        </a>
+    </main>
 
-        <a href="system_maintenance.php" class="menu-card shadow-sm">
-            <div class="icon-box bg-warning text-dark shadow-sm"><i class="fas fa-tools"></i></div>
-            <div class="flex-grow-1">
-                <div class="fw-bold">System Maintenance</div>
-                <small class="text-muted">Backup, restore & error logs</small>
-            </div>
-            <i class="fas fa-chevron-right text-muted small"></i>
-        </a>
+    <?php if ($flash): ?><span data-toast="<?= h($flash[1]) ?>" data-toast-icon="<?= h($flash[0]) ?>" hidden></span><?php endif; ?>
 
-        <a href="compliance_analytics.php" class="menu-card shadow-sm">
-            <div class="icon-box bg-info text-white shadow-sm"><i class="fas fa-chart-bar"></i></div>
-            <div class="flex-grow-1">
-                <div class="fw-bold">Compliance Analytics</div>
-                <small class="text-muted">University-wide statistics</small>
-            </div>
-            <i class="fas fa-chevron-right text-muted small"></i>
-        </a>
-
-    </div>
-
-    <nav class="fixed-bottom bg-white border-top shadow-sm">
-        <div class="row g-0 text-center py-2">
-            <a href="admin_dashboard.php" class="col text-decoration-none text-info">
-                <i class="fas fa-shield-alt d-block mb-1"></i>
-                <small style="font-size: 10px;">Dashboard</small>
-            </a>
-            <a href="manage_users.php" class="col text-decoration-none text-muted">
-                <i class="fas fa-users d-block mb-1"></i>
-                <small style="font-size: 10px;">Users</small>
-            </a>
-            <a href="profile.php" class="col text-decoration-none text-muted">
-                <i class="fas fa-user-circle d-block mb-1"></i>
-                <small style="font-size: 10px;">Profile</small>
-            </a>
-        </div>
-    </nav>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <?php staff_nav(); ?>
+    <script src="js/app.js"></script>
 </body>
 </html>

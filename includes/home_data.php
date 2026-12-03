@@ -56,3 +56,55 @@ function time_ago_text(string $ts): string {
     if ($diff < 604800) { $d = (int)floor($diff / 86400); return $d . ($d === 1 ? ' day' : ' days') . ' ago'; }
     return date('M j, Y', strtotime($ts));
 }
+
+/** Save one setting (creates it if it doesn't exist yet). Needs migration_06.sql. */
+function app_setting_set(mysqli $conn, string $key, string $value): bool {
+    $stmt = @$conn->prepare(
+        "INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)"
+    );
+    if (!$stmt) return false;
+    $stmt->bind_param('ss', $key, $value);
+    $ok = $stmt->execute();
+    $stmt->close();
+    return $ok;
+}
+
+/** Clinic details for students: the defaults in includes/clinic_config.php, replaced by anything the Admin saved. */
+function clinic_info(mysqli $conn): array {
+    $c = require __DIR__ . '/clinic_config.php';
+
+    $map = ['name' => 'clinic_name', 'location' => 'clinic_location', 'hours_text' => 'clinic_hours_text',
+            'open_time' => 'clinic_open_time', 'close_time' => 'clinic_close_time'];
+    foreach ($map as $field => $key) {
+        $v = trim(app_setting($conn, $key, ''));
+        if ($v !== '') $c[$field] = $v;
+    }
+
+    $days = trim(app_setting($conn, 'clinic_open_days', ''));
+    if ($days !== '') {
+        $c['open_days'] = array_values(array_filter(array_map('intval', explode(',', $days)), function ($d) { return $d >= 1 && $d <= 7; }));
+    }
+
+    $bring = trim(app_setting($conn, 'clinic_bring', ''));
+    if ($bring !== '') {
+        $lines = array_map('trim', preg_split('/\r\n|\r|\n/', $bring));
+        $c['bring'] = array_values(array_filter($lines, function ($l) { return $l !== ''; }));
+    }
+
+    $c['note'] = app_setting($conn, 'clinic_note', $c['note'] ?? '');
+    return $c;
+}
+
+/** Contact details shown on Help and in the Privacy Policy. */
+function site_contact(mysqli $conn): array {
+    $support_email = trim(app_setting($conn, 'support_email', ''));
+    $support_hours = trim(app_setting($conn, 'support_hours', ''));
+    $dpo_email     = trim(app_setting($conn, 'dpo_email', ''));
+    return [
+        'support_email' => $support_email !== '' ? $support_email : 'clinic@neu.edu.ph',
+        'support_hours' => $support_hours !== '' ? $support_hours : '8 AM - 5 PM',
+        'dpo_email'     => $dpo_email !== '' ? $dpo_email : 'privacy@neu.edu.ph',
+        'dpo_phone'     => trim(app_setting($conn, 'dpo_phone', '')),
+    ];
+}

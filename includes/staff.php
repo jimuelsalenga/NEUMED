@@ -161,9 +161,10 @@ function staff_nav(): void {
     $page = basename($_SERVER['PHP_SELF']);
     if (($_SESSION['role'] ?? '') === 'Admin') {
         $tabs = [
-            ['admin_dashboard.php', 'fa-shield-halved', 'Dashboard', ['admin_dashboard.php']],
-            ['manage_users.php',    'fa-users',         'Users',     ['manage_users.php']],
-            ['profile.php',         'fa-user',          'Profile',   ['profile.php', 'feedback.php', 'feedback_results.php']],
+            ['admin_dashboard.php', 'fa-shield-halved', 'Dashboard',    ['admin_dashboard.php', 'admin_settings.php', 'announcements_admin.php', 'deletion_requests.php', 'audit_viewer.php', 'system_maintenance.php', 'compliance_analytics.php', 'feedback_results.php']],
+            ['manage_users.php',    'fa-users',         'Users',        ['manage_users.php', 'student_list.php', 'student_history.php']],
+            ['policy_management.php', 'fa-file-medical', 'Requirements', ['policy_management.php']],
+            ['profile.php',         'fa-user',          'Profile',      ['profile.php', 'feedback.php']],
         ];
     } else {
         $tabs = [
